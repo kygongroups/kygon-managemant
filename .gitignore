@@ -1,0 +1,20 @@
+# Dependencies & Builds
+node_modules/
+frontend/dist/
+backend/target/
+backend/kygon-storage/
+*.log
+*.tsbuildinfo
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+

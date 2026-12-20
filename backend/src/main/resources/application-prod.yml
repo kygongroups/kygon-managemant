@@ -1,0 +1,30 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require}
+    username: ${DB_USERNAME:postgres.ldccvnizhcfhyxntuhkk}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      minimum-idle: 2
+      connection-timeout: 30000
+      idle-timeout: 300000
+      max-lifetime: 600000
+      keepalive-time: 120000
+  jpa:
+    show-sql: false
+
+kygon:
+  jwt:
+    secret: ${JWT_SECRET}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  storage:
+    base-dir: ${STORAGE_BASE_DIR:/app/kygon-storage}
+  seed:
+    demo-passwords: ${SEED_DEMO_PASSWORDS:false}
+
+logging:
+  level:
+    root: INFO
+    com.kygon: INFO
+
