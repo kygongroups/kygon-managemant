@@ -1,0 +1,9 @@
+.git
+frontend
+docs
+README.md
+render.yaml
+backend/target
+backend/kygon-storage
+backend/.env
+*.log

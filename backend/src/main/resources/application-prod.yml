@@ -17,7 +17,7 @@ kygon:
   jwt:
     secret: ${JWT_SECRET}
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:https://*.vercel.app,http://localhost:5173}
   storage:
     base-dir: ${STORAGE_BASE_DIR:/app/kygon-storage}
   seed:
