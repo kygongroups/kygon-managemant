@@ -1,9 +1,15 @@
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /app
-COPY pom.xml .
-RUN mvn -B dependency:go-offline
-COPY src ./src
-RUN mvn -B clean package -DskipTests
+COPY . /ctx
+RUN if [ -f /ctx/backend/pom.xml ]; then \
+      cp /ctx/backend/pom.xml ./pom.xml && cp -r /ctx/backend/src ./src; \
+    elif [ -f /ctx/pom.xml ]; then \
+      cp /ctx/pom.xml ./pom.xml && cp -r /ctx/src ./src; \
+    else \
+      echo "ERROR: pom.xml not found in build context" && ls -la /ctx && exit 1; \
+    fi && \
+    rm -rf /ctx && \
+    mvn -B clean package -DskipTests
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
