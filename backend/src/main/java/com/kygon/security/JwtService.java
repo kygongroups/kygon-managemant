@@ -19,7 +19,12 @@ public class JwtService {
 
     public JwtService(AppProperties appProperties) {
         this.appProperties = appProperties;
-        this.signingKey = Keys.hmacShaKeyFor(appProperties.getJwt().getSecret().getBytes(StandardCharsets.UTF_8));
+        String secret = appProperties.getJwt().getSecret();
+        if (secret == null || secret.isBlank() || secret.startsWith("${") || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException(
+                    "Invalid JWT_SECRET: must be set in environment variables to a random string of at least 32 characters (64+ recommended).");
+        }
+        this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
     public String generateAccessToken(UserPrincipal principal) {

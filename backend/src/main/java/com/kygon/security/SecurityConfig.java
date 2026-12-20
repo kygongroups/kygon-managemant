@@ -3,6 +3,7 @@ package com.kygon.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kygon.common.ApiResponse;
 import com.kygon.config.AppProperties;
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -59,6 +60,7 @@ public class SecurityConfig {
                         })
                 )
                 .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.FORWARD, DispatcherType.ERROR).permitAll()
                         .requestMatchers(
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/refresh",
@@ -66,6 +68,31 @@ public class SecurityConfig {
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html"
+                        ).permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/",
+                                "/index.html",
+                                "/favicon.ico",
+                                "/assets/**",
+                                "/login",
+                                "/dashboard",
+                                "/employees",
+                                "/employees/*",
+                                "/departments",
+                                "/projects",
+                                "/projects/*",
+                                "/tasks",
+                                "/clients",
+                                "/crm",
+                                "/finance",
+                                "/hr",
+                                "/work-reports",
+                                "/documents",
+                                "/reports",
+                                "/notifications",
+                                "/audit-logs",
+                                "/settings",
+                                "/profile"
                         ).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .anyRequest().authenticated()
