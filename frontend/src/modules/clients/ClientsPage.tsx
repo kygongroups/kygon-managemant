@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Plus,
   Search,
-  Building,
   Phone,
   Mail,
   Globe,
@@ -12,6 +11,7 @@ import {
   Briefcase,
   MapPin,
   Layers,
+  Eye,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -57,6 +57,7 @@ export const ClientsPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Client | null>(null);
+  const [viewing, setViewing] = useState<Client | null>(null);
   const [contactModalClient, setContactModalClient] = useState<Client | null>(null);
   const [contactForm, setContactForm] = useState({ name: '', role: '', email: '', phone: '', primary: false });
 
@@ -217,110 +218,181 @@ export const ClientsPage: React.FC = () => {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          {clients.map((c) => (
-            <Card key={c.id} className="p-5 space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#FEE2E2] text-[#DC2626]">
-                    <Building className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-bold text-[#252525] dark:text-white">{c.companyName}</h3>
-                    <p className="text-xs text-[#6B7280]">
-                      {c.clientName || c.industry || 'Client Account'}
-                      {c.clientWork ? ` · ${c.clientWork}` : ''}
-                    </p>
-                  </div>
-                </div>
-                <StatusBadge value={c.status} />
-              </div>
-
-              {/* Service Type & Agreed Amount Highlight */}
-              {(c.serviceType || (c.agreedAmount !== undefined && c.agreedAmount !== null)) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-100 bg-[#FEF2F2]/70 px-3.5 py-2.5 dark:border-red-900/40 dark:bg-red-950/20">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#DC2626]">
-                    <Layers className="h-3.5 w-3.5" />
-                    {c.serviceType || 'Service'}
-                  </span>
-                  {c.agreedAmount !== undefined && c.agreedAmount !== null && (
-                    <span className="text-sm font-bold text-[#252525] dark:text-white">
-                      Agreed: {formatCurrency(c.agreedAmount)}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
-                {c.clientName && (
-                  <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
-                    <User className="h-3.5 w-3.5 text-[#6B7280]" /> {c.clientName}
-                  </p>
-                )}
-                <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
-                  <Phone className="h-3.5 w-3.5 text-[#6B7280]" /> {c.phone || '—'}
-                </p>
-                <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
-                  <Mail className="h-3.5 w-3.5 text-[#6B7280]" /> {c.email}
-                </p>
-                {c.clientWork && (
-                  <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
-                    <Briefcase className="h-3.5 w-3.5 text-[#6B7280]" /> {c.clientWork}
-                  </p>
-                )}
-                <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
-                  <Globe className="h-3.5 w-3.5 text-[#6B7280]" /> {c.website || '—'}
-                </p>
-                <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
-                  <MapPin className="h-3.5 w-3.5 text-[#6B7280] shrink-0" /> {c.address || '—'}
-                </p>
-                <p className="text-[#6B7280] sm:col-span-2">
-                  Account Mgr:{' '}
-                  <span className="font-semibold text-[#252525] dark:text-white">
-                    {c.accountManagerName || 'Unassigned'}
-                  </span>
-                </p>
-              </div>
-
-              <div className="rounded-lg bg-[#F9FAFB] p-3 text-xs dark:bg-[#16171B]">
-                <p className="font-semibold text-[#6B7280] uppercase tracking-wider text-[10px]">
-                  Project Requirements / Notes
-                </p>
-                <p className="mt-1 text-[#252525] dark:text-gray-200 whitespace-pre-line">
-                  {c.requirements || 'No project requirements specified yet.'}
-                </p>
-              </div>
-
-              {c.contacts.length > 0 && (
-                <div className="border-t border-[#E5E7EB] pt-3 dark:border-[#2E3038]">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] mb-1.5">
-                    Contacts
-                  </p>
-                  <div className="space-y-1">
-                    {c.contacts.map((ct) => (
-                      <div key={ct.id} className="flex justify-between text-xs">
-                        <span className="font-medium text-[#252525] dark:text-gray-200">
-                          {ct.name} {ct.role ? `(${ct.role})` : ''}
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-xs font-semibold uppercase text-[#6B7280] dark:border-[#2E3038] dark:bg-[#16171B]">
+                <tr>
+                  <th className="px-4 py-3">Client</th>
+                  <th className="px-4 py-3">Mobile & Work</th>
+                  <th className="px-4 py-3">Service</th>
+                  <th className="px-4 py-3">Amount</th>
+                  <th className="px-4 py-3">Manager</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E5E7EB] dark:divide-[#2E3038]">
+                {clients.map((c) => (
+                  <tr key={c.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#23252C]">
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => setViewing(c)}
+                        className="block text-left font-semibold text-[#252525] hover:text-[#DC2626] dark:text-white"
+                      >
+                        {c.companyName}
+                      </button>
+                      <span className="text-xs text-[#6B7280]">
+                        {c.clientName || c.email}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <p className="font-medium text-[#252525] dark:text-gray-200">{c.phone || '—'}</p>
+                      <p className="text-[#6B7280]">{c.clientWork || c.industry || '—'}</p>
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      {c.serviceType ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[#FEE2E2]/70 px-2 py-0.5 font-semibold text-[#DC2626]">
+                          {c.serviceType}
                         </span>
-                        <span className="text-[#6B7280]">{ct.email || ct.phone}</span>
+                      ) : (
+                        <span className="text-[#6B7280]">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-xs font-semibold text-[#252525] dark:text-white whitespace-nowrap">
+                      {c.agreedAmount !== undefined && c.agreedAmount !== null
+                        ? formatCurrency(c.agreedAmount)
+                        : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-[#6B7280]">
+                      {c.accountManagerName || 'Unassigned'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge value={c.status} />
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex gap-1.5">
+                        <Button variant="ghost" size="sm" title="View details" onClick={() => setViewing(c)}>
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                        <Button variant="secondary" size="sm" onClick={() => openEdit(c)}>
+                          {isClient ? 'Update' : 'Edit'}
+                        </Button>
                       </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E7EB] dark:border-[#2E3038]">
-                <Button variant="secondary" size="sm" onClick={() => setContactModalClient(c)}>
-                  <UserPlus className="h-3.5 w-3.5" /> Add Contact
-                </Button>
-                <Button size="sm" onClick={() => openEdit(c)}>
-                  {isClient ? 'Update Requirements' : 'Edit Client'}
-                </Button>
-              </div>
-            </Card>
-          ))}
-        </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       )}
+
+      {/* Client Details Modal */}
+      <Modal
+        open={Boolean(viewing)}
+        onClose={() => setViewing(null)}
+        title={viewing ? viewing.companyName : 'Client Details'}
+        maxWidth="max-w-2xl"
+      >
+        {viewing && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-100 bg-[#FEF2F2]/70 px-3.5 py-2.5 dark:border-red-900/40 dark:bg-red-950/20">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#DC2626]">
+                  <Layers className="h-3.5 w-3.5" />
+                  {viewing.serviceType || 'Service'}
+                </span>
+                <StatusBadge value={viewing.status} />
+              </div>
+              {viewing.agreedAmount !== undefined && viewing.agreedAmount !== null && (
+                <span className="text-sm font-bold text-[#252525] dark:text-white">
+                  Agreed: {formatCurrency(viewing.agreedAmount)}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+              <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
+                <User className="h-3.5 w-3.5 text-[#6B7280]" /> {viewing.clientName || '—'}
+              </p>
+              <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
+                <Phone className="h-3.5 w-3.5 text-[#6B7280]" /> {viewing.phone || '—'}
+              </p>
+              <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
+                <Mail className="h-3.5 w-3.5 text-[#6B7280]" /> {viewing.email}
+              </p>
+              <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
+                <Briefcase className="h-3.5 w-3.5 text-[#6B7280]" /> {viewing.clientWork || viewing.industry || '—'}
+              </p>
+              <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
+                <Globe className="h-3.5 w-3.5 text-[#6B7280]" /> {viewing.website || '—'}
+              </p>
+              <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
+                <MapPin className="h-3.5 w-3.5 text-[#6B7280] shrink-0" /> {viewing.address || '—'}
+              </p>
+              <p className="text-[#6B7280] sm:col-span-2">
+                Account Mgr:{' '}
+                <span className="font-semibold text-[#252525] dark:text-white">
+                  {viewing.accountManagerName || 'Unassigned'}
+                </span>
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-[#F9FAFB] p-3 text-xs dark:bg-[#16171B]">
+              <p className="font-semibold text-[#6B7280] uppercase tracking-wider text-[10px]">
+                Project Requirements / Notes
+              </p>
+              <p className="mt-1 text-[#252525] dark:text-gray-200 whitespace-pre-line">
+                {viewing.requirements || 'No project requirements specified yet.'}
+              </p>
+            </div>
+
+            {viewing.contacts.length > 0 && (
+              <div className="border-t border-[#E5E7EB] pt-3 dark:border-[#2E3038]">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] mb-1.5">
+                  Contacts
+                </p>
+                <div className="space-y-1">
+                  {viewing.contacts.map((ct) => (
+                    <div key={ct.id} className="flex justify-between text-xs">
+                      <span className="font-medium text-[#252525] dark:text-gray-200">
+                        {ct.name} {ct.role ? `(${ct.role})` : ''}
+                      </span>
+                      <span className="text-[#6B7280]">{ct.email || ct.phone}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E7EB] dark:border-[#2E3038]">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  const current = viewing;
+                  setViewing(null);
+                  setContactModalClient(current);
+                }}
+              >
+                <UserPlus className="h-3.5 w-3.5" /> Add Contact
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const current = viewing;
+                  setViewing(null);
+                  openEdit(current);
+                }}
+              >
+                {isClient ? 'Update Requirements' : 'Edit Client'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Client Create/Edit Modal */}
       <Modal
