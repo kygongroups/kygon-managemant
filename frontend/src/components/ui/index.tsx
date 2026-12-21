@@ -215,7 +215,7 @@ export const LoadingState: React.FC<{ label?: string }> = ({ label = 'Loading da
 export const ErrorState: React.FC<{ message: string; onRetry?: () => void }> = ({ message, onRetry }) => (
   <div className="flex flex-col items-center justify-center rounded-xl border border-red-300 bg-red-50/70 px-6 py-10 text-center dark:border-red-900 dark:bg-red-950/30">
     <AlertCircle className="h-8 w-8 text-[#991B1B] dark:text-red-400" />
-    <p className="mt-2 text-sm font-semibold text-[#991B1B] dark:text-red-300">{message}</p>
+    <p className="mt-2 max-w-full break-words text-sm font-semibold text-[#991B1B] dark:text-red-300">{message}</p>
     {onRetry && (
       <Button variant="secondary" size="sm" onClick={onRetry} className="mt-4">
         Retry

@@ -15,6 +15,7 @@ import com.kygon.user.Role;
 import com.kygon.user.RoleRepository;
 import com.kygon.user.User;
 import com.kygon.user.UserRepository;
+import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -26,6 +27,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -35,6 +37,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -66,7 +69,28 @@ public class EmployeeService {
         String normalizedSearch = (search != null && !search.isBlank()) ? search.trim() : null;
         String normalizedStatus = (status != null && !status.isBlank()) ? status.trim().toUpperCase() : null;
 
-        Page<Employee> result = employeeRepository.search(normalizedSearch, departmentId, normalizedStatus, PageRequest.of(page, size, sort));
+        Specification<Employee> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.isNull(root.get("deletedAt")));
+            if (normalizedSearch != null) {
+                String pattern = "%" + normalizedSearch.toLowerCase() + "%";
+                predicates.add(cb.or(
+                        cb.like(cb.lower(root.<String>get("firstName")), pattern),
+                        cb.like(cb.lower(root.<String>get("lastName")), pattern),
+                        cb.like(cb.lower(root.<String>get("email")), pattern),
+                        cb.like(cb.lower(root.<String>get("employeeCode")), pattern)
+                ));
+            }
+            if (departmentId != null) {
+                predicates.add(cb.equal(root.get("departmentId"), departmentId));
+            }
+            if (normalizedStatus != null) {
+                predicates.add(cb.equal(root.get("employmentStatus"), normalizedStatus));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+
+        Page<Employee> result = employeeRepository.findAll(spec, PageRequest.of(page, size, sort));
         Map<UUID, String> deptMap = departmentRepository.findAll().stream()
                 .collect(Collectors.toMap(Department::getId, Department::getName));
         Map<UUID, String> desigMap = designationRepository.findAll().stream()
