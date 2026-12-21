@@ -57,8 +57,8 @@ public class CompanyController {
             company.setLogoUrl(request.getLogoUrl());
         }
         company.setTaxId(request.getTaxId());
-        company.setCurrencyCode(request.getCurrencyCode() != null ? request.getCurrencyCode().toUpperCase() : "USD");
-        company.setTimezone(request.getTimezone() != null ? request.getTimezone() : "UTC");
+        company.setCurrencyCode(request.getCurrencyCode() != null ? request.getCurrencyCode().toUpperCase() : "INR");
+        company.setTimezone(request.getTimezone() != null ? request.getTimezone() : "Asia/Kolkata");
         company.setFiscalYearStartMonth(request.getFiscalYearStartMonth());
         Company saved = companyRepository.save(company);
         auditService.log("UPDATE_COMPANY", "COMPANY", saved.getId().toString(), "Updated company settings");
@@ -103,8 +103,8 @@ public class CompanyController {
         private String address;
         private String logoUrl;
         private String taxId;
-        private String currencyCode = "USD";
-        private String timezone = "UTC";
+        private String currencyCode = "INR";
+        private String timezone = "Asia/Kolkata";
         @Min(1) @Max(12)
         private int fiscalYearStartMonth = 1;
     }

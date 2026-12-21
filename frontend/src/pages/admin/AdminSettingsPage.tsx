@@ -36,8 +36,8 @@ export const AdminSettingsPage: React.FC = () => {
     website: '',
     address: '',
     taxId: '',
-    currencyCode: 'USD',
-    timezone: 'UTC',
+    currencyCode: 'INR',
+    timezone: 'Asia/Kolkata',
     fiscalYearStartMonth: '1',
   });
 
@@ -64,8 +64,8 @@ export const AdminSettingsPage: React.FC = () => {
         website: company.website || '',
         address: company.address || '',
         taxId: company.taxId || '',
-        currencyCode: company.currencyCode || 'USD',
-        timezone: company.timezone || 'UTC',
+        currencyCode: company.currencyCode || 'INR',
+        timezone: company.timezone || 'Asia/Kolkata',
         fiscalYearStartMonth: String(company.fiscalYearStartMonth || 1),
       });
     }
@@ -231,19 +231,19 @@ export const AdminSettingsPage: React.FC = () => {
                 <div>
                   <Label>Default Currency</Label>
                   <Select value={companyForm.currencyCode} onChange={(e) => setCompanyForm({ ...companyForm, currencyCode: e.target.value })}>
+                    <option value="INR">INR (₹)</option>
                     <option value="USD">USD ($)</option>
                     <option value="EUR">EUR (€)</option>
                     <option value="GBP">GBP (£)</option>
-                    <option value="INR">INR (₹)</option>
                   </Select>
                 </div>
                 <div>
                   <Label>Company Timezone</Label>
                   <Select value={companyForm.timezone} onChange={(e) => setCompanyForm({ ...companyForm, timezone: e.target.value })}>
+                    <option value="Asia/Kolkata">Asia/Kolkata</option>
                     <option value="UTC">UTC</option>
                     <option value="America/New_York">America/New_York</option>
                     <option value="Europe/London">Europe/London</option>
-                    <option value="Asia/Kolkata">Asia/Kolkata</option>
                     <option value="Asia/Singapore">Asia/Singapore</option>
                   </Select>
                 </div>

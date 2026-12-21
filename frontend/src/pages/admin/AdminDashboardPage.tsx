@@ -5,7 +5,7 @@ import {
   Building2,
   FolderKanban,
   Briefcase,
-  DollarSign,
+  IndianRupee,
   TrendingDown,
   Receipt,
   CheckCircle2,
@@ -76,7 +76,7 @@ export const AdminDashboardPage: React.FC<{ data: Record<string, any> }> = ({ da
           label="Monthly Revenue"
           value={formatCurrency(m.monthlyRevenue ?? 0)}
           subtext={`Expenses: ${formatCurrency(m.monthlyExpenses ?? 0)}`}
-          icon={<DollarSign className="h-5 w-5" />}
+          icon={<IndianRupee className="h-5 w-5" />}
           accent="green"
         />
         <StatCard

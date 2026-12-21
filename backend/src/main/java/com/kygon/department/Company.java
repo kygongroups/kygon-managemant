@@ -25,9 +25,9 @@ public class Company extends BaseEntity {
     @Column(name = "tax_id")
     private String taxId;
     @Column(name = "currency_code", nullable = false, length = 10)
-    private String currencyCode = "USD";
+    private String currencyCode = "INR";
     @Column(nullable = false, length = 100)
-    private String timezone = "UTC";
+    private String timezone = "Asia/Kolkata";
     @Column(name = "fiscal_year_start_month", nullable = false)
     private int fiscalYearStartMonth = 1;
 }

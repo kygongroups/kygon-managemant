@@ -27,7 +27,6 @@ export const LoginPage: React.FC = () => {
   const {
     register,
     handleSubmit,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -43,11 +42,6 @@ export const LoginPage: React.FC = () => {
     } catch (err) {
       setServerError(getErrorMessage(err, 'Invalid credentials'));
     }
-  };
-
-  const quickFill = (email: string) => {
-    setValue('email', email, { shouldValidate: true });
-    setValue('password', 'Kygon@2026', { shouldValidate: true });
   };
 
   return (
@@ -159,34 +153,6 @@ export const LoginPage: React.FC = () => {
               <ArrowRight className="h-4 w-4" />
             </Button>
           </form>
-
-          {/* Role Demo Access Helper */}
-          <div className="mt-8 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-4 dark:border-[#2E3038] dark:bg-[#1D1E22]">
-            <p className="text-xs font-semibold text-[#252525] dark:text-white">
-              Seeded Staging Accounts (Dev / QA)
-            </p>
-            <p className="mt-0.5 text-[11px] text-[#6B7280] dark:text-gray-400">
-              Select a role to prefill its seeded demo email for verification:
-            </p>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              {[
-                { label: 'Super Admin', email: 'admin@kygon.com' },
-                { label: 'Manager', email: 'manager@kygon.com' },
-                { label: 'Employee', email: 'employee@kygon.com' },
-                { label: 'Client Portal', email: 'client@acme.com' },
-              ].map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  onClick={() => quickFill(acc.email)}
-                  className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-2 text-left text-xs hover:border-[#DC2626] hover:bg-[#FEE2E2]/40 transition-colors dark:border-[#343742] dark:bg-[#23252C]"
-                >
-                  <span className="block font-semibold text-[#252525] dark:text-white">{acc.label}</span>
-                  <span className="block truncate text-[11px] text-[#6B7280]">{acc.email}</span>
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
     </div>

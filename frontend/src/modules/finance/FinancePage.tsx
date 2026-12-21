@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Receipt, CreditCard, TrendingDown, DollarSign, Trash2, Printer } from 'lucide-react';
+import { Plus, Receipt, CreditCard, TrendingDown, IndianRupee, Trash2, Printer } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { financeService } from '@/services/financeService';
@@ -221,7 +221,7 @@ export const FinancePage: React.FC = () => {
       {isAdmin && summary && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard label="Total Invoiced" value={formatCurrency(summary.totalInvoiced)} subtext={`${summary.invoiceCount} invoices`} icon={<Receipt className="h-5 w-5" />} accent="neutral" />
-          <StatCard label="Collected Revenue" value={formatCurrency(summary.totalCollected)} icon={<DollarSign className="h-5 w-5" />} accent="green" />
+          <StatCard label="Collected Revenue" value={formatCurrency(summary.totalCollected)} icon={<IndianRupee className="h-5 w-5" />} accent="green" />
           <StatCard label="Outstanding Receivables" value={formatCurrency(summary.totalOutstanding)} subtext={`${summary.overdueCount} overdue`} icon={<CreditCard className="h-5 w-5" />} accent="orange" />
           <StatCard label="Recorded Expenses" value={formatCurrency(summary.totalExpenses)} subtext={`Net: ${formatCurrency(summary.netCashFlow)}`} icon={<TrendingDown className="h-5 w-5" />} accent="red" />
         </div>

@@ -54,7 +54,7 @@ describe('Kygon Frontend Core UI & Security', () => {
       user: {
         id: '1',
         email: 'admin@kygon.com',
-        fullName: 'Elena Vance',
+        fullName: 'Kygon Admin',
         roles: ['SUPER_ADMIN'],
         permissions: ['USER_MANAGE'],
       },
@@ -67,11 +67,12 @@ describe('Kygon Frontend Core UI & Security', () => {
       </Routes>
     );
 
-    fireEvent.click(screen.getByText('Super Admin'));
+    fireEvent.change(screen.getByLabelText(/work email/i), { target: { value: 'admin@kygon.com' } });
+    fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: 'TestPass@2026' } });
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
 
     await waitFor(() => {
-      expect(loginSpy).toHaveBeenCalledWith('admin@kygon.com', 'Kygon@2026');
+      expect(loginSpy).toHaveBeenCalledWith('admin@kygon.com', 'TestPass@2026');
     });
   });
 
