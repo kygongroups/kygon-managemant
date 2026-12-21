@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +79,10 @@ public class ClientController {
             String q = search.trim().toLowerCase();
             clients = clients.stream()
                     .filter(c -> c.getCompanyName().toLowerCase().contains(q)
+                            || (c.getClientName() != null && c.getClientName().toLowerCase().contains(q))
+                            || (c.getClientWork() != null && c.getClientWork().toLowerCase().contains(q))
+                            || (c.getServiceType() != null && c.getServiceType().toLowerCase().contains(q))
+                            || (c.getPhone() != null && c.getPhone().toLowerCase().contains(q))
                             || c.getEmail().toLowerCase().contains(q)
                             || (c.getIndustry() != null && c.getIndustry().toLowerCase().contains(q)))
                     .toList();
@@ -137,6 +142,10 @@ public class ClientController {
         Client client = new Client();
         client.setUserId(portalUserId);
         client.setCompanyName(request.getCompanyName().trim());
+        client.setClientName(request.getClientName() != null ? request.getClientName().trim() : null);
+        client.setClientWork(request.getClientWork() != null ? request.getClientWork().trim() : null);
+        client.setServiceType(request.getServiceType() != null ? request.getServiceType().trim() : null);
+        client.setAgreedAmount(request.getAgreedAmount());
         client.setIndustry(request.getIndustry());
         client.setEmail(email);
         client.setPhone(request.getPhone());
@@ -147,13 +156,20 @@ public class ClientController {
         client.setStatus(request.getStatus() != null ? request.getStatus().toUpperCase() : "ACTIVE");
 
         Client saved = clientRepository.save(client);
-        if (request.getContactName() != null && !request.getContactName().isBlank()) {
+        String primaryName = (request.getContactName() != null && !request.getContactName().isBlank())
+                ? request.getContactName().trim()
+                : (request.getClientName() != null && !request.getClientName().isBlank()
+                        ? request.getClientName().trim()
+                        : null);
+        if (primaryName != null) {
             ClientContact contact = new ClientContact();
             contact.setClientId(saved.getId());
-            contact.setName(request.getContactName().trim());
+            contact.setName(primaryName);
             contact.setEmail(email);
             contact.setPhone(request.getPhone());
-            contact.setRole("Primary Contact");
+            contact.setRole(request.getClientWork() != null && !request.getClientWork().isBlank()
+                    ? request.getClientWork().trim()
+                    : "Primary Contact");
             contact.setPrimary(true);
             contactRepository.save(contact);
         }
@@ -184,6 +200,10 @@ public class ClientController {
             }
         } else {
             client.setCompanyName(request.getCompanyName().trim());
+            client.setClientName(request.getClientName() != null ? request.getClientName().trim() : null);
+            client.setClientWork(request.getClientWork() != null ? request.getClientWork().trim() : null);
+            client.setServiceType(request.getServiceType() != null ? request.getServiceType().trim() : null);
+            client.setAgreedAmount(request.getAgreedAmount());
             client.setIndustry(request.getIndustry());
             client.setEmail(request.getEmail().trim().toLowerCase());
             client.setPhone(request.getPhone());
@@ -262,6 +282,10 @@ public class ClientController {
                 .id(c.getId())
                 .userId(c.getUserId())
                 .companyName(c.getCompanyName())
+                .clientName(c.getClientName())
+                .clientWork(c.getClientWork())
+                .serviceType(c.getServiceType())
+                .agreedAmount(c.getAgreedAmount())
                 .industry(c.getIndustry())
                 .email(c.getEmail())
                 .phone(c.getPhone())
@@ -282,6 +306,10 @@ public class ClientController {
         private UUID userId;
         @NotBlank
         private String companyName;
+        private String clientName;
+        private String clientWork;
+        private String serviceType;
+        private BigDecimal agreedAmount;
         private String industry;
         @NotBlank @Email
         private String email;
@@ -312,6 +340,10 @@ public class ClientController {
         private UUID id;
         private UUID userId;
         private String companyName;
+        private String clientName;
+        private String clientWork;
+        private String serviceType;
+        private BigDecimal agreedAmount;
         private String industry;
         private String email;
         private String phone;

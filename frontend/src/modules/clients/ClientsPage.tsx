@@ -1,6 +1,18 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Building, Phone, Mail, Globe, UserPlus } from 'lucide-react';
+import {
+  Plus,
+  Search,
+  Building,
+  Phone,
+  Mail,
+  Globe,
+  UserPlus,
+  User,
+  Briefcase,
+  MapPin,
+  Layers,
+} from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { clientService } from '@/services/clientService';
@@ -19,8 +31,21 @@ import {
   Textarea,
 } from '@/components/ui';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { getErrorMessage } from '@/utils/format';
+import { formatCurrency, getErrorMessage } from '@/utils/format';
 import type { Client } from '@/types';
+
+const SERVICE_TYPES = [
+  'Website',
+  'Static Website',
+  'Dynamic Website',
+  'SaaS',
+  'Software',
+  'Mobile App',
+  'E-Commerce',
+  'UI/UX Design',
+  'Digital Marketing',
+  'Other',
+];
 
 export const ClientsPage: React.FC = () => {
   const { hasRole } = useAuth();
@@ -36,7 +61,11 @@ export const ClientsPage: React.FC = () => {
   const [contactForm, setContactForm] = useState({ name: '', role: '', email: '', phone: '', primary: false });
 
   const [form, setForm] = useState({
+    clientName: '',
     companyName: '',
+    clientWork: '',
+    serviceType: 'Website',
+    agreedAmount: '',
     industry: '',
     email: '',
     phone: '',
@@ -45,9 +74,6 @@ export const ClientsPage: React.FC = () => {
     accountManagerId: '',
     requirements: '',
     status: 'ACTIVE',
-    createPortalUser: true,
-    contactName: '',
-    initialPassword: '',
   });
 
   const { data: clients = [], isLoading, error, refetch } = useQuery({
@@ -63,8 +89,13 @@ export const ClientsPage: React.FC = () => {
 
   const saveMutation = useMutation({
     mutationFn: () => {
+      const parsedAmount = form.agreedAmount.trim() !== '' ? Number(form.agreedAmount) : undefined;
       const payload = {
+        clientName: form.clientName || undefined,
         companyName: form.companyName,
+        clientWork: form.clientWork || undefined,
+        serviceType: form.serviceType || undefined,
+        agreedAmount: parsedAmount !== undefined && !Number.isNaN(parsedAmount) ? parsedAmount : undefined,
         industry: form.industry || undefined,
         email: form.email,
         phone: form.phone || undefined,
@@ -73,9 +104,7 @@ export const ClientsPage: React.FC = () => {
         accountManagerId: form.accountManagerId || undefined,
         requirements: form.requirements || undefined,
         status: form.status,
-        createPortalUser: form.createPortalUser,
-        contactName: form.contactName || undefined,
-        initialPassword: form.initialPassword || undefined,
+        createPortalUser: false,
       };
       return editing ? clientService.update(editing.id, payload) : clientService.create(payload);
     },
@@ -102,7 +131,11 @@ export const ClientsPage: React.FC = () => {
   const openCreate = () => {
     setEditing(null);
     setForm({
+      clientName: '',
       companyName: '',
+      clientWork: '',
+      serviceType: 'Website',
+      agreedAmount: '',
       industry: '',
       email: '',
       phone: '',
@@ -111,9 +144,6 @@ export const ClientsPage: React.FC = () => {
       accountManagerId: '',
       requirements: '',
       status: 'ACTIVE',
-      createPortalUser: true,
-      contactName: '',
-      initialPassword: '',
     });
     setModalOpen(true);
   };
@@ -121,7 +151,11 @@ export const ClientsPage: React.FC = () => {
   const openEdit = (c: Client) => {
     setEditing(c);
     setForm({
+      clientName: c.clientName || '',
       companyName: c.companyName,
+      clientWork: c.clientWork || '',
+      serviceType: c.serviceType || 'Website',
+      agreedAmount: c.agreedAmount !== undefined && c.agreedAmount !== null ? String(c.agreedAmount) : '',
       industry: c.industry || '',
       email: c.email,
       phone: c.phone || '',
@@ -130,9 +164,6 @@ export const ClientsPage: React.FC = () => {
       accountManagerId: c.accountManagerId || '',
       requirements: c.requirements || '',
       status: c.status,
-      createPortalUser: false,
-      contactName: '',
-      initialPassword: '',
     });
     setModalOpen(true);
   };
@@ -144,7 +175,7 @@ export const ClientsPage: React.FC = () => {
         subtitle={
           isClient
             ? 'View your account manager details, contacts, and submit project requirements.'
-            : 'Manage client accounts, contacts, portal access, and project requirements.'
+            : 'Manage client details, mobile numbers, work type, service package, and agreed amounts.'
         }
         actions={
           canManage && (
@@ -160,7 +191,7 @@ export const ClientsPage: React.FC = () => {
           <div className="relative max-w-md">
             <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#6B7280]" />
             <Input
-              placeholder="Search clients by company, industry, or email..."
+              placeholder="Search by client name, company, mobile, work, or service..."
               className="pl-9"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -177,7 +208,13 @@ export const ClientsPage: React.FC = () => {
         <EmptyState
           title="No clients found"
           description="Register a client or convert a qualified CRM lead."
-          action={canManage ? <Button onClick={openCreate}><Plus className="h-4 w-4" /> Register Client</Button> : undefined}
+          action={
+            canManage ? (
+              <Button onClick={openCreate}>
+                <Plus className="h-4 w-4" /> Register Client
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -185,28 +222,70 @@ export const ClientsPage: React.FC = () => {
             <Card key={c.id} className="p-5 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#FEE2E2] text-[#DC2626]">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#FEE2E2] text-[#DC2626]">
                     <Building className="h-5 w-5" />
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-[#252525] dark:text-white">{c.companyName}</h3>
-                    <p className="text-xs text-[#6B7280]">{c.industry || 'Enterprise Client'}</p>
+                    <p className="text-xs text-[#6B7280]">
+                      {c.clientName || c.industry || 'Client Account'}
+                      {c.clientWork ? ` · ${c.clientWork}` : ''}
+                    </p>
                   </div>
                 </div>
                 <StatusBadge value={c.status} />
               </div>
 
+              {/* Service Type & Agreed Amount Highlight */}
+              {(c.serviceType || (c.agreedAmount !== undefined && c.agreedAmount !== null)) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-100 bg-[#FEF2F2]/70 px-3.5 py-2.5 dark:border-red-900/40 dark:bg-red-950/20">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#DC2626]">
+                    <Layers className="h-3.5 w-3.5" />
+                    {c.serviceType || 'Service'}
+                  </span>
+                  {c.agreedAmount !== undefined && c.agreedAmount !== null && (
+                    <span className="text-sm font-bold text-[#252525] dark:text-white">
+                      Agreed: {formatCurrency(c.agreedAmount)}
+                    </span>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
-                <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200"><Mail className="h-3.5 w-3.5 text-[#6B7280]" /> {c.email}</p>
-                <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200"><Phone className="h-3.5 w-3.5 text-[#6B7280]" /> {c.phone || '—'}</p>
-                <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200"><Globe className="h-3.5 w-3.5 text-[#6B7280]" /> {c.website || '—'}</p>
-                <p className="text-[#6B7280]">
-                  Account Mgr: <span className="font-semibold text-[#252525] dark:text-white">{c.accountManagerName || 'Unassigned'}</span>
+                {c.clientName && (
+                  <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
+                    <User className="h-3.5 w-3.5 text-[#6B7280]" /> {c.clientName}
+                  </p>
+                )}
+                <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
+                  <Phone className="h-3.5 w-3.5 text-[#6B7280]" /> {c.phone || '—'}
+                </p>
+                <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
+                  <Mail className="h-3.5 w-3.5 text-[#6B7280]" /> {c.email}
+                </p>
+                {c.clientWork && (
+                  <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
+                    <Briefcase className="h-3.5 w-3.5 text-[#6B7280]" /> {c.clientWork}
+                  </p>
+                )}
+                <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
+                  <Globe className="h-3.5 w-3.5 text-[#6B7280]" /> {c.website || '—'}
+                </p>
+                <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
+                  <MapPin className="h-3.5 w-3.5 text-[#6B7280] shrink-0" /> {c.address || '—'}
+                </p>
+                <p className="text-[#6B7280] sm:col-span-2">
+                  Account Mgr:{' '}
+                  <span className="font-semibold text-[#252525] dark:text-white">
+                    {c.accountManagerName || 'Unassigned'}
+                  </span>
                 </p>
               </div>
 
               <div className="rounded-lg bg-[#F9FAFB] p-3 text-xs dark:bg-[#16171B]">
-                <p className="font-semibold text-[#6B7280] uppercase tracking-wider text-[10px]">Project Requirements</p>
+                <p className="font-semibold text-[#6B7280] uppercase tracking-wider text-[10px]">
+                  Project Requirements / Notes
+                </p>
                 <p className="mt-1 text-[#252525] dark:text-gray-200 whitespace-pre-line">
                   {c.requirements || 'No project requirements specified yet.'}
                 </p>
@@ -214,11 +293,15 @@ export const ClientsPage: React.FC = () => {
 
               {c.contacts.length > 0 && (
                 <div className="border-t border-[#E5E7EB] pt-3 dark:border-[#2E3038]">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] mb-1.5">Contacts</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] mb-1.5">
+                    Contacts
+                  </p>
                   <div className="space-y-1">
                     {c.contacts.map((ct) => (
                       <div key={ct.id} className="flex justify-between text-xs">
-                        <span className="font-medium text-[#252525] dark:text-gray-200">{ct.name} {ct.role ? `(${ct.role})` : ''}</span>
+                        <span className="font-medium text-[#252525] dark:text-gray-200">
+                          {ct.name} {ct.role ? `(${ct.role})` : ''}
+                        </span>
                         <span className="text-[#6B7280]">{ct.email || ct.phone}</span>
                       </div>
                     ))}
@@ -243,10 +326,17 @@ export const ClientsPage: React.FC = () => {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? (isClient ? 'Update Requirements & Contact Info' : `Edit ${editing.companyName}`) : 'Register New Client'}
+        title={
+          editing
+            ? isClient
+              ? 'Update Requirements & Contact Info'
+              : `Edit ${editing.companyName}`
+            : 'Register New Client'
+        }
         maxWidth="max-w-2xl"
       >
         <form
+          autoComplete="off"
           onSubmit={(e) => {
             e.preventDefault();
             saveMutation.mutate();
@@ -254,92 +344,172 @@ export const ClientsPage: React.FC = () => {
           className="space-y-4"
         >
           {!isClient && (
+            <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <Label>Client Name *</Label>
+                  <Input
+                    required
+                    autoComplete="off"
+                    placeholder="e.g. Rajesh Kumar"
+                    value={form.clientName}
+                    onChange={(e) => setForm({ ...form, clientName: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>Company / Business Name *</Label>
+                  <Input
+                    required
+                    autoComplete="off"
+                    placeholder="e.g. Sri Murugan Textiles"
+                    value={form.companyName}
+                    onChange={(e) => setForm({ ...form, companyName: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>Mobile Number *</Label>
+                  <Input
+                    required
+                    type="tel"
+                    autoComplete="off"
+                    placeholder="+91 98765 43210"
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>Email *</Label>
+                  <Input
+                    type="email"
+                    required
+                    name="client_contact_email"
+                    autoComplete="off"
+                    placeholder="client@example.com"
+                    value={form.email}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>Client's Work / Job *</Label>
+                  <Input
+                    required
+                    autoComplete="off"
+                    placeholder="e.g. Business Owner, Doctor, Builder..."
+                    value={form.clientWork}
+                    onChange={(e) => setForm({ ...form, clientWork: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>Industry / Category</Label>
+                  <Input
+                    autoComplete="off"
+                    placeholder="e.g. Retail, Healthcare, Real Estate"
+                    value={form.industry}
+                    onChange={(e) => setForm({ ...form, industry: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>Project / Service Type *</Label>
+                  <Select
+                    required
+                    value={form.serviceType}
+                    onChange={(e) => setForm({ ...form, serviceType: e.target.value })}
+                  >
+                    {SERVICE_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <Label>Agreed Amount (₹)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    autoComplete="off"
+                    placeholder="e.g. 25000"
+                    value={form.agreedAmount}
+                    onChange={(e) => setForm({ ...form, agreedAmount: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>Website URL</Label>
+                  <Input
+                    autoComplete="off"
+                    placeholder="https://example.com"
+                    value={form.website}
+                    onChange={(e) => setForm({ ...form, website: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>Account Manager</Label>
+                  <Select
+                    value={form.accountManagerId}
+                    onChange={(e) => setForm({ ...form, accountManagerId: e.target.value })}
+                  >
+                    <option value="">Unassigned</option>
+                    {employees.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.fullName}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <Label>Status</Label>
+                  <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                    <option value="ACTIVE">Active</option>
+                    <option value="INACTIVE">Inactive</option>
+                  </Select>
+                </div>
+              </div>
+
+              <div>
+                <Label>Address *</Label>
+                <Textarea
+                  required
+                  rows={2}
+                  autoComplete="off"
+                  placeholder="Full street address, city, state, pincode"
+                  value={form.address}
+                  onChange={(e) => setForm({ ...form, address: e.target.value })}
+                />
+              </div>
+            </>
+          )}
+
+          {isClient && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <Label>Company Name *</Label>
-                <Input required value={form.companyName} onChange={(e) => setForm({ ...form, companyName: e.target.value })} />
+                <Label>Phone</Label>
+                <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
               </div>
               <div>
-                <Label>Industry</Label>
-                <Input value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} />
-              </div>
-              <div>
-                <Label>Email *</Label>
-                <Input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-              </div>
-              <div>
-                <Label>Website</Label>
-                <Input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
-              </div>
-              <div>
-                <Label>Account Manager</Label>
-                <Select value={form.accountManagerId} onChange={(e) => setForm({ ...form, accountManagerId: e.target.value })}>
-                  <option value="">Unassigned</option>
-                  {employees.map((e) => (
-                    <option key={e.id} value={e.id}>{e.fullName}</option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <Label>Status</Label>
-                <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                  <option value="ACTIVE">Active</option>
-                  <option value="INACTIVE">Inactive</option>
-                </Select>
+                <Label>Address</Label>
+                <Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
               </div>
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <Label>Phone</Label>
-              <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-            </div>
-            <div>
-              <Label>Address</Label>
-              <Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
-            </div>
-          </div>
-
           <div>
-            <Label>Project Requirements</Label>
+            <Label>Project Requirements / Notes</Label>
             <Textarea
-              rows={4}
-              placeholder="Outline goals, deliverables, or change requests..."
+              rows={3}
+              placeholder="Outline goals, features, deliverables, or payment terms..."
               value={form.requirements}
               onChange={(e) => setForm({ ...form, requirements: e.target.value })}
             />
           </div>
 
-          {!editing && !isClient && (
-            <div className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 space-y-3 dark:border-[#2E3038] dark:bg-[#16171B]">
-              <label className="flex items-center gap-2 text-xs font-semibold">
-                <input
-                  type="checkbox"
-                  checked={form.createPortalUser}
-                  onChange={(e) => setForm({ ...form, createPortalUser: e.target.checked })}
-                  className="accent-[#DC2626]"
-                />
-                Create Client Portal login account
-              </label>
-              {form.createPortalUser && (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <Label>Primary Contact Name</Label>
-                    <Input value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
-                  </div>
-                  <div>
-                    <Label>Initial Password (default Kygon@2026)</Label>
-                    <Input type="password" value={form.initialPassword} onChange={(e) => setForm({ ...form, initialPassword: e.target.value })} />
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button type="submit" loading={saveMutation.isPending}>Save</Button>
+            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={saveMutation.isPending}>
+              Save Client
+            </Button>
           </div>
         </form>
       </Modal>
@@ -351,6 +521,7 @@ export const ClientsPage: React.FC = () => {
         title={`Add Contact — ${contactModalClient?.companyName}`}
       >
         <form
+          autoComplete="off"
           onSubmit={(e) => {
             e.preventDefault();
             addContactMutation.mutate();
@@ -359,29 +530,46 @@ export const ClientsPage: React.FC = () => {
         >
           <div>
             <Label>Contact Name *</Label>
-            <Input required value={contactForm.name} onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })} />
+            <Input
+              required
+              value={contactForm.name}
+              onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })}
+            />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>Role / Title</Label>
-              <Input value={contactForm.role} onChange={(e) => setContactForm({ ...contactForm, role: e.target.value })} />
+              <Input
+                value={contactForm.role}
+                onChange={(e) => setContactForm({ ...contactForm, role: e.target.value })}
+              />
             </div>
             <div>
               <Label>Phone</Label>
-              <Input value={contactForm.phone} onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })} />
+              <Input
+                value={contactForm.phone}
+                onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}
+              />
             </div>
           </div>
           <div>
             <Label>Email</Label>
-            <Input type="email" value={contactForm.email} onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })} />
+            <Input
+              type="email"
+              value={contactForm.email}
+              onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })}
+            />
           </div>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setContactModalClient(null)}>Cancel</Button>
-            <Button type="submit" loading={addContactMutation.isPending}>Add Contact</Button>
+            <Button type="button" variant="secondary" onClick={() => setContactModalClient(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={addContactMutation.isPending}>
+              Add Contact
+            </Button>
           </div>
         </form>
       </Modal>
     </div>
   );
 };
-

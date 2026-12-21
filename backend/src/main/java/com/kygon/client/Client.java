@@ -7,6 +7,7 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -21,6 +22,18 @@ public class Client extends BaseEntity {
 
     @Column(name = "company_name", nullable = false, length = 200)
     private String companyName;
+
+    @Column(name = "client_name", length = 150)
+    private String clientName;
+
+    @Column(name = "client_work", length = 200)
+    private String clientWork;
+
+    @Column(name = "service_type", length = 100)
+    private String serviceType;
+
+    @Column(name = "agreed_amount", precision = 19, scale = 4)
+    private BigDecimal agreedAmount;
 
     @Column(length = 100)
     private String industry;

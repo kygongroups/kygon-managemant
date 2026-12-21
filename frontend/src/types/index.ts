@@ -165,6 +165,10 @@ export interface Client {
   id: string;
   userId?: string;
   companyName: string;
+  clientName?: string;
+  clientWork?: string;
+  serviceType?: string;
+  agreedAmount?: number;
   industry?: string;
   email: string;
   phone?: string;
