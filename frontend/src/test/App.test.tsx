@@ -69,7 +69,7 @@ describe('Kygon Frontend Core UI & Security', () => {
 
     fireEvent.change(screen.getByLabelText(/work email/i), { target: { value: 'admin@kygon.com' } });
     fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: 'TestPass@2026' } });
-    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
 
     await waitFor(() => {
       expect(loginSpy).toHaveBeenCalledWith('admin@kygon.com', 'TestPass@2026');
