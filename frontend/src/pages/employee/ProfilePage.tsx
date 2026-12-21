@@ -5,7 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { authService } from '@/services/authService';
 import { employeeService } from '@/services/employeeService';
-import { Button, Card, CardHeader, Input, Label, PageHeader } from '@/components/ui';
+import { Button, Card, CardHeader, Input, Label, PageHeader, PasswordInput } from '@/components/ui';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { formatDate, getErrorMessage } from '@/utils/format';
 
@@ -154,8 +154,7 @@ export const ProfilePage: React.FC = () => {
           >
             <div>
               <Label>Current Password *</Label>
-              <Input
-                type="password"
+              <PasswordInput
                 required
                 value={passwords.currentPassword}
                 onChange={(e) => setPasswords({ ...passwords, currentPassword: e.target.value })}
@@ -163,8 +162,7 @@ export const ProfilePage: React.FC = () => {
             </div>
             <div>
               <Label>New Password *</Label>
-              <Input
-                type="password"
+              <PasswordInput
                 required
                 minLength={8}
                 value={passwords.newPassword}

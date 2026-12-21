@@ -16,6 +16,7 @@ import {
   LoadingState,
   Modal,
   PageHeader,
+  PasswordInput,
   Select,
   Textarea,
 } from '@/components/ui';
@@ -512,8 +513,7 @@ export const EmployeesPage: React.FC = () => {
                   </div>
                   <div>
                     <Label>Initial Password (default Kygon@2026)</Label>
-                    <Input
-                      type="password"
+                    <PasswordInput
                       placeholder="Leave blank for Kygon@2026"
                       value={form.initialPassword}
                       onChange={(e) => setForm({ ...form, initialPassword: e.target.value })}

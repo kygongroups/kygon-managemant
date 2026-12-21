@@ -29,6 +29,7 @@ import {
   LoadingState,
   Modal,
   PageHeader,
+  PasswordInput,
   Select,
   StatCard,
   Textarea,
@@ -732,9 +733,8 @@ export const OwnerTaskPaymentsPage: React.FC = () => {
             </div>
             <div>
               <Label>Password *</Label>
-              <Input
+              <PasswordInput
                 required
-                type="password"
                 minLength={6}
                 placeholder="Initial password"
                 value={empForm.initialPassword}

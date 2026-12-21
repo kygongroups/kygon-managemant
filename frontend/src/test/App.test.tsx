@@ -4,7 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LoginPage } from '@/pages/auth/LoginPage';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { Button } from '@/components/ui';
+import { KygonLogo } from '@/components/common/KygonLogo';
+import { Button, PasswordInput } from '@/components/ui';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { ToastProvider } from '@/contexts/ToastContext';
@@ -965,6 +966,28 @@ describe('Kygon Frontend Core UI & Security', () => {
       expect(screen.getAllByText('₹5,000.00 / mo').length).toBeGreaterThan(0);
       expect(screen.getByText('Current Month Collection Progress')).toBeInTheDocument();
     });
+  });
+
+  it('toggles password visibility on PasswordInput via show/hide eye button', () => {
+    render(<PasswordInput placeholder="Initial password" defaultValue="Kygon@2026" />);
+    const input = screen.getByPlaceholderText('Initial password') as HTMLInputElement;
+    expect(input.type).toBe('password');
+
+    fireEvent.click(screen.getByRole('button', { name: /show password/i }));
+    expect(input.type).toBe('text');
+
+    fireEvent.click(screen.getByRole('button', { name: /hide password/i }));
+    expect(input.type).toBe('password');
+  });
+
+  it('renders official Kygon Groups full logo and collapsed K icon', () => {
+    const { rerender } = render(<KygonLogo />);
+    const fullImg = screen.getByRole('img', { name: /kygon groups/i }) as HTMLImageElement;
+    expect(fullImg.getAttribute('src')).toBe('/kygon-logo.png');
+
+    rerender(<KygonLogo collapsed />);
+    const iconImg = screen.getByRole('img', { name: /kygon groups/i }) as HTMLImageElement;
+    expect(iconImg.getAttribute('src')).toBe('/kygon-icon.png');
   });
 });
 

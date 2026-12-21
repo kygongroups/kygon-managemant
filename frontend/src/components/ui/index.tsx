@@ -1,5 +1,5 @@
-import React from 'react';
-import { Loader2, AlertCircle, Inbox, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Loader2, AlertCircle, Inbox, X, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/utils/format';
 
 /* -------------------- Button -------------------- */
@@ -105,6 +105,32 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
   )
 );
 Input.displayName = 'Input';
+
+export const PasswordInput = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
+  ({ className, ...props }, ref) => {
+    const [visible, setVisible] = useState(false);
+    return (
+      <div className="relative">
+        <Input
+          ref={ref}
+          {...props}
+          type={visible ? 'text' : 'password'}
+          className={cn('pr-9', className)}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((prev) => !prev)}
+          aria-label={visible ? 'Hide password' : 'Show password'}
+          title={visible ? 'Hide password' : 'Show password'}
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[#6B7280] hover:text-[#DC2626] focus:outline-none"
+        >
+          {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
+      </div>
+    );
+  }
+);
+PasswordInput.displayName = 'PasswordInput';
 
 export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(
   ({ className, children, ...props }, ref) => (

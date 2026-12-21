@@ -13,6 +13,7 @@ import {
   LoadingState,
   Modal,
   PageHeader,
+  PasswordInput,
   Select,
   Textarea,
 } from '@/components/ui';
@@ -385,7 +386,7 @@ export const AdminSettingsPage: React.FC = () => {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>Password *</Label>
-              <Input type="password" required minLength={8} value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} />
+              <PasswordInput required minLength={8} value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} />
             </div>
             <div>
               <Label>Role *</Label>
