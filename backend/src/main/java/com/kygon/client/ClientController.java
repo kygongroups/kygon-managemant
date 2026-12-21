@@ -193,7 +193,7 @@ public class ClientController {
         client.setClientName(request.getClientName() != null ? request.getClientName().trim() : null);
         client.setClientWork(request.getClientWork() != null ? request.getClientWork().trim() : null);
         client.setServiceType(request.getServiceType() != null ? request.getServiceType().trim() : null);
-        client.setAgreedAmount(request.getAgreedAmount());
+        applyBillingPlan(client, request);
         client.setIndustry(request.getIndustry());
         client.setEmail(email);
         client.setPhone(request.getPhone());
@@ -252,7 +252,7 @@ public class ClientController {
             client.setClientName(request.getClientName() != null ? request.getClientName().trim() : null);
             client.setClientWork(request.getClientWork() != null ? request.getClientWork().trim() : null);
             client.setServiceType(request.getServiceType() != null ? request.getServiceType().trim() : null);
-            client.setAgreedAmount(request.getAgreedAmount());
+            applyBillingPlan(client, request);
             client.setIndustry(request.getIndustry());
             client.setEmail(request.getEmail().trim().toLowerCase());
             client.setPhone(request.getPhone());
@@ -336,7 +336,10 @@ public class ClientController {
                 .clientName(c.getClientName())
                 .clientWork(c.getClientWork())
                 .serviceType(c.getServiceType())
+                .billingType(normalizeBillingType(c.getBillingType()))
+                .monthlyAmount(c.getMonthlyAmount() != null ? c.getMonthlyAmount().setScale(2, RoundingMode.HALF_UP) : null)
                 .agreedAmount(c.getAgreedAmount() != null ? c.getAgreedAmount().setScale(2, RoundingMode.HALF_UP) : null)
+                .currentMonthReceived(metrics != null ? metrics.getCurrentMonthReceived() : zero)
                 .amountReceived(metrics != null ? metrics.getAmountReceived() : zero)
                 .remainingBalance(metrics != null ? metrics.getRemainingBalance() : zero)
                 .totalProjectCost(metrics != null ? metrics.getTotalProjectCost() : zero)
@@ -367,6 +370,9 @@ public class ClientController {
         private String clientName;
         private String clientWork;
         private String serviceType;
+        private String billingType = "ONE_TIME";
+        @DecimalMin("0.00")
+        private BigDecimal monthlyAmount;
         @DecimalMin("0.00")
         private BigDecimal agreedAmount;
         private String industry;
@@ -402,7 +408,10 @@ public class ClientController {
         private String clientName;
         private String clientWork;
         private String serviceType;
+        private String billingType;
+        private BigDecimal monthlyAmount;
         private BigDecimal agreedAmount;
+        private BigDecimal currentMonthReceived;
         private BigDecimal amountReceived;
         private BigDecimal remainingBalance;
         private BigDecimal totalProjectCost;
@@ -422,5 +431,24 @@ public class ClientController {
         private String status;
         private List<ClientContact> contacts;
         private Instant createdAt;
+    }
+
+    private void applyBillingPlan(Client client, ClientRequest request) {
+        String billingType = normalizeBillingType(request.getBillingType());
+        client.setBillingType(billingType);
+        if ("MONTHLY".equals(billingType)) {
+            BigDecimal fee = request.getMonthlyAmount() != null ? request.getMonthlyAmount() : request.getAgreedAmount();
+            client.setMonthlyAmount(fee);
+            client.setAgreedAmount(null);
+        } else {
+            client.setAgreedAmount(request.getAgreedAmount());
+            client.setMonthlyAmount(null);
+        }
+    }
+
+    private String normalizeBillingType(String billingType) {
+        return "MONTHLY".equalsIgnoreCase(billingType != null ? billingType.trim() : null)
+                ? "MONTHLY"
+                : "ONE_TIME";
     }
 }

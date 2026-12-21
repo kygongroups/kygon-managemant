@@ -27,6 +27,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -436,13 +437,18 @@ public class FinanceService {
         Map<UUID, Project> projectMap = projectRepository.findAll().stream()
                 .collect(Collectors.toMap(Project::getId, p -> p));
 
+        YearMonth currentMonth = YearMonth.now();
         Map<UUID, BigDecimal> paymentsByClient = new HashMap<>();
+        Map<UUID, BigDecimal> currentMonthByClient = new HashMap<>();
         Map<UUID, Integer> paymentCountByClient = new HashMap<>();
         for (Payment p : allPayments) {
             UUID cid = resolvePaymentClientId(p, invoiceMap);
             if (cid != null) {
                 paymentsByClient.merge(cid, p.getAmount(), BigDecimal::add);
                 paymentCountByClient.merge(cid, 1, Integer::sum);
+                if (p.getPaymentDate() != null && YearMonth.from(p.getPaymentDate()).equals(currentMonth)) {
+                    currentMonthByClient.merge(cid, p.getAmount(), BigDecimal::add);
+                }
             }
         }
 
@@ -458,23 +464,14 @@ public class FinanceService {
 
         Map<UUID, ClientFinancialMetrics> result = new HashMap<>();
         for (Client c : clients) {
-            BigDecimal agreed = c.getAgreedAmount() != null ? c.getAgreedAmount() : BigDecimal.ZERO;
-            BigDecimal received = paymentsByClient.getOrDefault(c.getId(), BigDecimal.ZERO);
-            BigDecimal remaining = agreed.subtract(received).max(BigDecimal.ZERO);
-            BigDecimal cost = expensesByClient.getOrDefault(c.getId(), BigDecimal.ZERO);
-            BigDecimal expectedProfit = agreed.subtract(cost);
-            BigDecimal realizedCash = received.subtract(cost);
-
-            result.put(c.getId(), ClientFinancialMetrics.builder()
-                    .agreedAmount(agreed.setScale(2, RoundingMode.HALF_UP))
-                    .amountReceived(received.setScale(2, RoundingMode.HALF_UP))
-                    .remainingBalance(remaining.setScale(2, RoundingMode.HALF_UP))
-                    .totalProjectCost(cost.setScale(2, RoundingMode.HALF_UP))
-                    .expectedProfit(expectedProfit.setScale(2, RoundingMode.HALF_UP))
-                    .realizedCashPosition(realizedCash.setScale(2, RoundingMode.HALF_UP))
-                    .paymentCount(paymentCountByClient.getOrDefault(c.getId(), 0))
-                    .expenseCount(expenseCountByClient.getOrDefault(c.getId(), 0))
-                    .build());
+            result.put(c.getId(), buildClientMetrics(
+                    c,
+                    paymentsByClient.getOrDefault(c.getId(), BigDecimal.ZERO),
+                    currentMonthByClient.getOrDefault(c.getId(), BigDecimal.ZERO),
+                    expensesByClient.getOrDefault(c.getId(), BigDecimal.ZERO),
+                    paymentCountByClient.getOrDefault(c.getId(), 0),
+                    expenseCountByClient.getOrDefault(c.getId(), 0)
+            ));
         }
         return result;
     }
@@ -503,32 +500,63 @@ public class FinanceService {
                 .map(e -> toExpenseDto(e, allProjects, clientNames, deptNames))
                 .toList();
 
-        BigDecimal agreed = client.getAgreedAmount() != null ? client.getAgreedAmount() : BigDecimal.ZERO;
+        YearMonth currentMonth = YearMonth.now();
         BigDecimal received = payments.stream().map(PaymentDto::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal remaining = agreed.subtract(received).max(BigDecimal.ZERO);
+        BigDecimal currentMonthReceived = payments.stream()
+                .filter(p -> p.getPaymentDate() != null && YearMonth.from(p.getPaymentDate()).equals(currentMonth))
+                .map(PaymentDto::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal cost = expenses.stream().map(ExpenseDto::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal expectedProfit = agreed.subtract(cost);
-        BigDecimal realizedCash = received.subtract(cost);
 
-        ClientFinancialMetrics metrics = ClientFinancialMetrics.builder()
-                .agreedAmount(agreed.setScale(2, RoundingMode.HALF_UP))
-                .amountReceived(received.setScale(2, RoundingMode.HALF_UP))
-                .remainingBalance(remaining.setScale(2, RoundingMode.HALF_UP))
-                .totalProjectCost(cost.setScale(2, RoundingMode.HALF_UP))
-                .expectedProfit(expectedProfit.setScale(2, RoundingMode.HALF_UP))
-                .realizedCashPosition(realizedCash.setScale(2, RoundingMode.HALF_UP))
-                .paymentCount(payments.size())
-                .expenseCount(expenses.size())
-                .build();
+        ClientFinancialMetrics metrics = buildClientMetrics(
+                client, received, currentMonthReceived, cost, payments.size(), expenses.size());
 
         return ClientFinancialDetailDto.builder()
                 .clientId(client.getId())
                 .companyName(client.getCompanyName())
                 .clientName(client.getClientName())
                 .serviceType(client.getServiceType())
+                .billingType(metrics.getBillingType())
+                .monthlyAmount(metrics.getMonthlyAmount())
                 .metrics(metrics)
                 .payments(payments)
                 .expenses(expenses)
+                .build();
+    }
+
+    private ClientFinancialMetrics buildClientMetrics(
+            Client c,
+            BigDecimal received,
+            BigDecimal currentMonthReceived,
+            BigDecimal cost,
+            int paymentCount,
+            int expenseCount
+    ) {
+        boolean isMonthly = "MONTHLY".equalsIgnoreCase(c.getBillingType());
+        String normalizedType = isMonthly ? "MONTHLY" : "ONE_TIME";
+        BigDecimal agreed = c.getAgreedAmount() != null ? c.getAgreedAmount() : BigDecimal.ZERO;
+        BigDecimal monthlyFee = c.getMonthlyAmount() != null ? c.getMonthlyAmount() : (isMonthly ? agreed : BigDecimal.ZERO);
+
+        BigDecimal remaining = isMonthly
+                ? monthlyFee.subtract(currentMonthReceived).max(BigDecimal.ZERO)
+                : agreed.subtract(received).max(BigDecimal.ZERO);
+
+        BigDecimal expectedBasis = isMonthly ? monthlyFee.max(received) : agreed;
+        BigDecimal expectedProfit = expectedBasis.subtract(cost);
+        BigDecimal realizedCash = received.subtract(cost);
+
+        return ClientFinancialMetrics.builder()
+                .billingType(normalizedType)
+                .monthlyAmount(isMonthly ? monthlyFee.setScale(2, RoundingMode.HALF_UP) : null)
+                .agreedAmount(agreed.setScale(2, RoundingMode.HALF_UP))
+                .currentMonthReceived(currentMonthReceived.setScale(2, RoundingMode.HALF_UP))
+                .amountReceived(received.setScale(2, RoundingMode.HALF_UP))
+                .remainingBalance(remaining.setScale(2, RoundingMode.HALF_UP))
+                .totalProjectCost(cost.setScale(2, RoundingMode.HALF_UP))
+                .expectedProfit(expectedProfit.setScale(2, RoundingMode.HALF_UP))
+                .realizedCashPosition(realizedCash.setScale(2, RoundingMode.HALF_UP))
+                .paymentCount(paymentCount)
+                .expenseCount(expenseCount)
                 .build();
     }
 
@@ -544,6 +572,9 @@ public class FinanceService {
                             .companyName(c.getCompanyName())
                             .clientName(c.getClientName())
                             .serviceType(c.getServiceType())
+                            .billingType(m.getBillingType())
+                            .monthlyAmount(m.getMonthlyAmount())
+                            .currentMonthReceived(m.getCurrentMonthReceived())
                             .status(c.getStatus())
                             .agreedAmount(m.getAgreedAmount())
                             .amountReceived(m.getAmountReceived())
@@ -572,12 +603,28 @@ public class FinanceService {
         BigDecimal totalExpenses = expenses.stream().map(Expense::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal totalAgreed = clients.stream()
+                .filter(c -> !"MONTHLY".equalsIgnoreCase(c.getBillingType()))
                 .map(c -> c.getAgreedAmount() != null ? c.getAgreedAmount() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal monthlyRecurringTotal = clients.stream()
+                .filter(c -> "ACTIVE".equalsIgnoreCase(c.getStatus()) && "MONTHLY".equalsIgnoreCase(c.getBillingType()))
+                .map(c -> c.getMonthlyAmount() != null ? c.getMonthlyAmount() : (c.getAgreedAmount() != null ? c.getAgreedAmount() : BigDecimal.ZERO))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalExpectedRevenue = clients.stream()
+                .map(c -> {
+                    ClientFinancialMetrics m = clientMetrics.get(c.getId());
+                    if (m == null) {
+                        return BigDecimal.ZERO;
+                    }
+                    return "MONTHLY".equalsIgnoreCase(m.getBillingType())
+                            ? (m.getMonthlyAmount() != null ? m.getMonthlyAmount().max(m.getAmountReceived()) : m.getAmountReceived())
+                            : m.getAgreedAmount();
+                })
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalRemainingBalance = clientMetrics.values().stream()
                 .map(ClientFinancialMetrics::getRemainingBalance)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal totalExpectedProfit = totalAgreed.subtract(totalExpenses);
+        BigDecimal totalExpectedProfit = totalExpectedRevenue.subtract(totalExpenses);
 
         return FinanceSummaryDto.builder()
                 .totalInvoiced(totalInvoiced.setScale(2, RoundingMode.HALF_UP))
@@ -586,6 +633,7 @@ public class FinanceService {
                 .totalExpenses(totalExpenses.setScale(2, RoundingMode.HALF_UP))
                 .netCashFlow(totalCollected.subtract(totalExpenses).setScale(2, RoundingMode.HALF_UP))
                 .totalAgreedAmount(totalAgreed.setScale(2, RoundingMode.HALF_UP))
+                .monthlyRecurringTotal(monthlyRecurringTotal.setScale(2, RoundingMode.HALF_UP))
                 .totalRemainingBalance(totalRemainingBalance.setScale(2, RoundingMode.HALF_UP))
                 .totalExpectedProfit(totalExpectedProfit.setScale(2, RoundingMode.HALF_UP))
                 .invoiceCount(invoices.size())
@@ -921,6 +969,7 @@ public class FinanceService {
         private BigDecimal totalExpenses;
         private BigDecimal netCashFlow;
         private BigDecimal totalAgreedAmount;
+        private BigDecimal monthlyRecurringTotal;
         private BigDecimal totalRemainingBalance;
         private BigDecimal totalExpectedProfit;
         private long invoiceCount;
@@ -930,7 +979,10 @@ public class FinanceService {
     @Data
     @Builder
     public static class ClientFinancialMetrics {
+        private String billingType;
+        private BigDecimal monthlyAmount;
         private BigDecimal agreedAmount;
+        private BigDecimal currentMonthReceived;
         private BigDecimal amountReceived;
         private BigDecimal remainingBalance;
         private BigDecimal totalProjectCost;
@@ -947,6 +999,8 @@ public class FinanceService {
         private String companyName;
         private String clientName;
         private String serviceType;
+        private String billingType;
+        private BigDecimal monthlyAmount;
         private ClientFinancialMetrics metrics;
         private List<PaymentDto> payments;
         private List<ExpenseDto> expenses;
@@ -959,6 +1013,9 @@ public class FinanceService {
         private String companyName;
         private String clientName;
         private String serviceType;
+        private String billingType;
+        private BigDecimal monthlyAmount;
+        private BigDecimal currentMonthReceived;
         private String status;
         private BigDecimal agreedAmount;
         private BigDecimal amountReceived;

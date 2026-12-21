@@ -161,6 +161,8 @@ export interface ClientContact {
   createdAt: string;
 }
 
+export type BillingType = 'ONE_TIME' | 'MONTHLY';
+
 export interface Client {
   id: string;
   userId?: string;
@@ -168,7 +170,10 @@ export interface Client {
   clientName?: string;
   clientWork?: string;
   serviceType?: string;
+  billingType?: BillingType | string;
+  monthlyAmount?: number;
   agreedAmount?: number;
+  currentMonthReceived?: number;
   amountReceived?: number;
   remainingBalance?: number;
   totalProjectCost?: number;
@@ -509,6 +514,7 @@ export interface FinanceSummary {
   totalExpenses: number;
   netCashFlow: number;
   totalAgreedAmount: number;
+  monthlyRecurringTotal?: number;
   totalRemainingBalance: number;
   totalExpectedProfit: number;
   invoiceCount: number;
@@ -516,7 +522,10 @@ export interface FinanceSummary {
 }
 
 export interface ClientFinancialMetrics {
+  billingType?: string;
+  monthlyAmount?: number;
   agreedAmount: number;
+  currentMonthReceived?: number;
   amountReceived: number;
   remainingBalance: number;
   totalProjectCost: number;
@@ -531,6 +540,8 @@ export interface ClientFinancialDetail {
   companyName: string;
   clientName?: string;
   serviceType?: string;
+  billingType?: string;
+  monthlyAmount?: number;
   metrics: ClientFinancialMetrics;
   payments: Payment[];
   expenses: Expense[];
@@ -541,6 +552,9 @@ export interface ClientFinancialOverviewRow {
   companyName: string;
   clientName?: string;
   serviceType?: string;
+  billingType?: string;
+  monthlyAmount?: number;
+  currentMonthReceived?: number;
   status: string;
   agreedAmount: number;
   amountReceived: number;

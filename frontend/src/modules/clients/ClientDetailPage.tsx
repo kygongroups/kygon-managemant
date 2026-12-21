@@ -108,8 +108,12 @@ export const ClientDetailPage: React.FC = () => {
   if (clientLoading || finLoading) return <LoadingState label="Loading client financial ledger..." />;
   if (clientError || !client) return <ErrorState message={getErrorMessage(clientError)} onRetry={() => refetchClient()} />;
 
+  const isMonthly = (financials?.billingType ?? client.billingType) === 'MONTHLY';
   const metrics = financials?.metrics ?? {
+    billingType: client.billingType,
+    monthlyAmount: client.monthlyAmount,
     agreedAmount: client.agreedAmount ?? 0,
+    currentMonthReceived: client.currentMonthReceived ?? 0,
     amountReceived: client.amountReceived ?? 0,
     remainingBalance: client.remainingBalance ?? 0,
     totalProjectCost: client.totalProjectCost ?? 0,
@@ -122,9 +126,11 @@ export const ClientDetailPage: React.FC = () => {
   const payments = financials?.payments ?? [];
   const expenses = financials?.expenses ?? [];
 
+  const planTarget = isMonthly ? (metrics.monthlyAmount ?? 0) : metrics.agreedAmount;
+  const collectedBasis = isMonthly ? (metrics.currentMonthReceived ?? 0) : metrics.amountReceived;
   const collectionPct =
-    metrics.agreedAmount > 0
-      ? Math.min(100, Math.round((metrics.amountReceived / metrics.agreedAmount) * 100))
+    planTarget > 0
+      ? Math.min(100, Math.round((collectedBasis / planTarget) * 100))
       : 0;
 
   const expenseBreakdown = expenses.reduce<Record<string, number>>((acc, ex) => {
@@ -142,6 +148,11 @@ export const ClientDetailPage: React.FC = () => {
         </Link>
         <div className="flex items-center gap-2">
           <StatusBadge value={client.status} />
+          {isMonthly && (
+            <span className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+              Monthly Paid
+            </span>
+          )}
           {client.serviceType && (
             <span className="inline-flex items-center gap-1 rounded-md bg-[#FEE2E2] px-2.5 py-1 text-xs font-semibold text-[#DC2626]">
               <Layers className="h-3.5 w-3.5" /> {client.serviceType}
@@ -170,23 +181,31 @@ export const ClientDetailPage: React.FC = () => {
       {/* 6 Primary Financial Metrics + Collection Progress */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <StatCard
-          label="Agreed Amount"
-          value={formatCurrency(metrics.agreedAmount)}
-          subtext="Contracted project value"
+          label={isMonthly ? 'Monthly Fee' : 'Agreed Amount'}
+          value={isMonthly ? `${formatCurrency(metrics.monthlyAmount ?? 0)} / mo` : formatCurrency(metrics.agreedAmount)}
+          subtext={
+            isMonthly
+              ? `This month paid: ${formatCurrency(metrics.currentMonthReceived ?? 0)}`
+              : 'Contracted project value'
+          }
           icon={<IndianRupee className="h-5 w-5" />}
           accent="neutral"
         />
         <StatCard
           label="Amount Received"
           value={formatCurrency(metrics.amountReceived)}
-          subtext={`${collectionPct}% collected (${metrics.paymentCount})`}
+          subtext={
+            isMonthly
+              ? `${metrics.paymentCount} total monthly payment${metrics.paymentCount === 1 ? '' : 's'}`
+              : `${collectionPct}% collected (${metrics.paymentCount})`
+          }
           icon={<CreditCard className="h-5 w-5" />}
           accent="green"
         />
         <StatCard
           label="Remaining Balance"
           value={formatCurrency(metrics.remainingBalance)}
-          subtext="Pending client payment"
+          subtext={isMonthly ? 'Due for current month' : 'Pending client payment'}
           icon={<Receipt className="h-5 w-5" />}
           accent={metrics.remainingBalance > 0 ? 'orange' : 'green'}
         />
@@ -200,7 +219,7 @@ export const ClientDetailPage: React.FC = () => {
         <StatCard
           label="Expected Profit"
           value={formatCurrency(metrics.expectedProfit)}
-          subtext="Agreed − Project Cost"
+          subtext={isMonthly ? 'Monthly Revenue − Project Cost' : 'Agreed − Project Cost'}
           icon={<TrendingUp className="h-5 w-5" />}
           accent={metrics.expectedProfit >= 0 ? 'green' : 'red'}
         />
@@ -217,7 +236,7 @@ export const ClientDetailPage: React.FC = () => {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card className="p-5 lg:col-span-2">
           <div className="flex items-center justify-between text-xs font-semibold text-[#252525] dark:text-white">
-            <span>Client Payment Collection Progress</span>
+            <span>{isMonthly ? 'Current Month Collection Progress' : 'Client Payment Collection Progress'}</span>
             <span className="text-[#DC2626]">{collectionPct}%</span>
           </div>
           <div className="mt-2.5 h-3 w-full rounded-full bg-[#F3F4F6] dark:bg-gray-800 overflow-hidden">
@@ -227,9 +246,15 @@ export const ClientDetailPage: React.FC = () => {
             />
           </div>
           <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs text-[#6B7280]">
-            <span>Received: <strong className="text-emerald-600">{formatCurrency(metrics.amountReceived)}</strong></span>
+            <span>
+              {isMonthly ? 'This Month:' : 'Received:'}{' '}
+              <strong className="text-emerald-600">{formatCurrency(collectedBasis)}</strong>
+            </span>
             <span>Pending: <strong className="text-amber-600">{formatCurrency(metrics.remainingBalance)}</strong></span>
-            <span>Agreed: <strong className="text-[#252525] dark:text-white">{formatCurrency(metrics.agreedAmount)}</strong></span>
+            <span>
+              {isMonthly ? 'Monthly Target:' : 'Agreed:'}{' '}
+              <strong className="text-[#252525] dark:text-white">{formatCurrency(planTarget)}</strong>
+            </span>
           </div>
 
           {Object.keys(expenseBreakdown).length > 0 && (

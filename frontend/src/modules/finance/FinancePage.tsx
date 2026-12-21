@@ -258,7 +258,11 @@ export const FinancePage: React.FC = () => {
           <StatCard
             label="Total Agreed"
             value={formatCurrency(summary.totalAgreedAmount)}
-            subtext={`Invoiced: ${formatCurrency(summary.totalInvoiced)}`}
+            subtext={
+              (summary.monthlyRecurringTotal ?? 0) > 0
+                ? `+ MRR: ${formatCurrency(summary.monthlyRecurringTotal ?? 0)}/mo`
+                : `Invoiced: ${formatCurrency(summary.totalInvoiced)}`
+            }
             icon={<Receipt className="h-5 w-5" />}
             accent="neutral"
           />
@@ -381,7 +385,9 @@ export const FinancePage: React.FC = () => {
                         </p>
                       </td>
                       <td className="px-4 py-3 text-right text-xs font-semibold whitespace-nowrap">
-                        {formatCurrency(row.agreedAmount)}
+                        {row.billingType === 'MONTHLY'
+                          ? `${formatCurrency(row.monthlyAmount ?? 0)} / mo`
+                          : formatCurrency(row.agreedAmount)}
                       </td>
                       <td className="px-4 py-3 text-right text-xs font-semibold text-emerald-600 whitespace-nowrap">
                         {formatCurrency(row.amountReceived)}

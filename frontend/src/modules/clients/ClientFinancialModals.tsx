@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clientService } from '@/services/clientService';
 import { projectService } from '@/services/projectService';
@@ -29,6 +29,8 @@ export const PAYMENT_METHODS = [
 interface ClientTarget {
   id: string;
   companyName: string;
+  billingType?: string;
+  monthlyAmount?: number;
   remainingBalance?: number;
 }
 
@@ -46,6 +48,24 @@ export const RecordClientPaymentModal: React.FC<{
     referenceNumber: '',
     notes: '',
   });
+
+  useEffect(() => {
+    if (client) {
+      const isMonthly = client.billingType === 'MONTHLY';
+      const suggested = isMonthly
+        ? client.monthlyAmount
+        : client.remainingBalance && client.remainingBalance > 0
+          ? client.remainingBalance
+          : undefined;
+      setForm({
+        amount: suggested ? String(suggested) : '',
+        paymentDate: new Date().toISOString().slice(0, 10),
+        paymentMethod: 'BANK_TRANSFER',
+        referenceNumber: '',
+        notes: isMonthly ? 'Monthly product / service payment' : '',
+      });
+    }
+  }, [client]);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -83,9 +103,11 @@ export const RecordClientPaymentModal: React.FC<{
       onClose={onClose}
       title={`Record Payment — ${client?.companyName || ''}`}
       subtitle={
-        client?.remainingBalance !== undefined
-          ? `Current remaining balance: ${formatCurrency(client.remainingBalance)}`
-          : 'Log a payment received from this client'
+        client?.billingType === 'MONTHLY'
+          ? `Monthly plan: ${formatCurrency(client.monthlyAmount ?? 0)}/mo · This month due: ${formatCurrency(client.remainingBalance ?? 0)}`
+          : client?.remainingBalance !== undefined
+            ? `Current remaining balance: ${formatCurrency(client.remainingBalance)}`
+            : 'Log a payment received from this client'
       }
     >
       <form

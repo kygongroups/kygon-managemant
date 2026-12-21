@@ -81,7 +81,9 @@ export const ClientsPage: React.FC = () => {
     companyName: '',
     clientWork: '',
     serviceType: 'Website',
+    billingType: 'ONE_TIME' as 'ONE_TIME' | 'MONTHLY',
     agreedAmount: '',
+    monthlyAmount: '',
     industry: '',
     email: '',
     phone: '',
@@ -105,13 +107,17 @@ export const ClientsPage: React.FC = () => {
 
   const saveMutation = useMutation({
     mutationFn: () => {
-      const parsedAmount = form.agreedAmount.trim() !== '' ? Number(form.agreedAmount) : undefined;
+      const isMonthly = form.billingType === 'MONTHLY';
+      const parsedAgreed = !isMonthly && form.agreedAmount.trim() !== '' ? Number(form.agreedAmount) : undefined;
+      const parsedMonthly = isMonthly && form.monthlyAmount.trim() !== '' ? Number(form.monthlyAmount) : undefined;
       const payload = {
         clientName: form.clientName || undefined,
         companyName: form.companyName,
         clientWork: form.clientWork || undefined,
         serviceType: form.serviceType || undefined,
-        agreedAmount: parsedAmount !== undefined && !Number.isNaN(parsedAmount) ? parsedAmount : undefined,
+        billingType: form.billingType,
+        agreedAmount: parsedAgreed !== undefined && !Number.isNaN(parsedAgreed) ? parsedAgreed : undefined,
+        monthlyAmount: parsedMonthly !== undefined && !Number.isNaN(parsedMonthly) ? parsedMonthly : undefined,
         industry: form.industry || undefined,
         email: form.email,
         phone: form.phone || undefined,
@@ -153,7 +159,9 @@ export const ClientsPage: React.FC = () => {
       companyName: '',
       clientWork: '',
       serviceType: 'Website',
+      billingType: 'ONE_TIME',
       agreedAmount: '',
+      monthlyAmount: '',
       industry: '',
       email: '',
       phone: '',
@@ -173,7 +181,9 @@ export const ClientsPage: React.FC = () => {
       companyName: c.companyName,
       clientWork: c.clientWork || '',
       serviceType: c.serviceType || 'Website',
+      billingType: c.billingType === 'MONTHLY' ? 'MONTHLY' : 'ONE_TIME',
       agreedAmount: c.agreedAmount !== undefined && c.agreedAmount !== null ? String(c.agreedAmount) : '',
+      monthlyAmount: c.monthlyAmount !== undefined && c.monthlyAmount !== null ? String(c.monthlyAmount) : '',
       industry: c.industry || '',
       email: c.email,
       phone: c.phone || '',
@@ -188,14 +198,15 @@ export const ClientsPage: React.FC = () => {
 
   const totals = clients.reduce(
     (acc, c) => ({
-      agreed: acc.agreed + Number(c.agreedAmount ?? 0),
+      agreed: acc.agreed + (c.billingType === 'MONTHLY' ? 0 : Number(c.agreedAmount ?? 0)),
+      monthlyRecurring: acc.monthlyRecurring + (c.billingType === 'MONTHLY' && c.status === 'ACTIVE' ? Number(c.monthlyAmount ?? 0) : 0),
       received: acc.received + Number(c.amountReceived ?? 0),
       balance: acc.balance + Number(c.remainingBalance ?? 0),
       cost: acc.cost + Number(c.totalProjectCost ?? 0),
       profit: acc.profit + Number(c.expectedProfit ?? 0),
       cash: acc.cash + Number(c.realizedCashPosition ?? 0),
     }),
-    { agreed: 0, received: 0, balance: 0, cost: 0, profit: 0, cash: 0 }
+    { agreed: 0, monthlyRecurring: 0, received: 0, balance: 0, cost: 0, profit: 0, cash: 0 }
   );
 
   return (
@@ -221,7 +232,11 @@ export const ClientsPage: React.FC = () => {
           <StatCard
             label="Agreed Amount"
             value={formatCurrency(totals.agreed)}
-            subtext={`${clients.length} client${clients.length === 1 ? '' : 's'}`}
+            subtext={
+              totals.monthlyRecurring > 0
+                ? `+ Monthly: ${formatCurrency(totals.monthlyRecurring)}/mo`
+                : `${clients.length} client${clients.length === 1 ? '' : 's'}`
+            }
             icon={<IndianRupee className="h-5 w-5" />}
             accent="neutral"
           />
@@ -298,7 +313,7 @@ export const ClientsPage: React.FC = () => {
                 <tr>
                   <th className="px-4 py-3">Client</th>
                   <th className="px-4 py-3">Service & Mobile</th>
-                  <th className="px-4 py-3 text-right">Agreed</th>
+                  <th className="px-4 py-3 text-right">Agreed / Plan</th>
                   <th className="px-4 py-3 text-right">Received</th>
                   <th className="px-4 py-3 text-right">Balance</th>
                   <th className="px-4 py-3 text-right">Cost</th>
@@ -331,17 +346,28 @@ export const ClientsPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-xs">
-                        {c.serviceType ? (
-                          <span className="inline-flex items-center rounded-md bg-[#FEE2E2]/70 px-2 py-0.5 font-semibold text-[#DC2626]">
-                            {c.serviceType}
-                          </span>
-                        ) : (
-                          <span className="text-[#6B7280]">—</span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1">
+                          {c.serviceType ? (
+                            <span className="inline-flex items-center rounded-md bg-[#FEE2E2]/70 px-2 py-0.5 font-semibold text-[#DC2626]">
+                              {c.serviceType}
+                            </span>
+                          ) : (
+                            <span className="text-[#6B7280]">—</span>
+                          )}
+                          {c.billingType === 'MONTHLY' && (
+                            <span className="inline-flex items-center rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
+                              Monthly Paid
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-1 text-[#6B7280]">{c.phone || '—'}</p>
                       </td>
                       <td className="px-4 py-3 text-right text-xs font-semibold text-[#252525] dark:text-white whitespace-nowrap">
-                        {c.agreedAmount !== undefined && c.agreedAmount !== null ? formatCurrency(agreed) : '—'}
+                        {c.billingType === 'MONTHLY'
+                          ? `${formatCurrency(c.monthlyAmount ?? 0)} / mo`
+                          : c.agreedAmount !== undefined && c.agreedAmount !== null
+                            ? formatCurrency(agreed)
+                            : '—'}
                       </td>
                       <td className="px-4 py-3 text-right text-xs font-semibold text-emerald-600 whitespace-nowrap">
                         {formatCurrency(received)}
@@ -434,8 +460,14 @@ export const ClientsPage: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 text-xs">
               <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
-                <p className="text-[#6B7280]">Agreed Amount</p>
-                <p className="mt-0.5 text-sm font-bold">{formatCurrency(viewing.agreedAmount ?? 0)}</p>
+                <p className="text-[#6B7280]">
+                  {viewing.billingType === 'MONTHLY' ? 'Monthly Paid Plan' : 'Agreed Amount'}
+                </p>
+                <p className="mt-0.5 text-sm font-bold">
+                  {viewing.billingType === 'MONTHLY'
+                    ? `${formatCurrency(viewing.monthlyAmount ?? 0)} / mo`
+                    : formatCurrency(viewing.agreedAmount ?? 0)}
+                </p>
               </div>
               <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
                 <p className="text-[#6B7280]">Amount Received</p>
@@ -608,16 +640,55 @@ export const ClientsPage: React.FC = () => {
                   </Select>
                 </div>
                 <div>
-                  <Label>Agreed Amount (₹)</Label>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-[#252525] dark:text-gray-200">
+                      {form.billingType === 'MONTHLY' ? 'Monthly Paid Amount (₹/mo)' : 'Agreed Amount (₹)'}
+                    </label>
+                    <div className="inline-flex rounded-md border border-[#E5E7EB] bg-[#F9FAFB] p-0.5 text-[11px] dark:border-[#343742] dark:bg-[#16171B]">
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, billingType: 'ONE_TIME' })}
+                        className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                          form.billingType === 'ONE_TIME'
+                            ? 'bg-[#DC2626] text-white'
+                            : 'text-[#6B7280] hover:text-[#252525] dark:hover:text-white'
+                        }`}
+                      >
+                        Fixed
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, billingType: 'MONTHLY' })}
+                        className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                          form.billingType === 'MONTHLY'
+                            ? 'bg-[#DC2626] text-white'
+                            : 'text-[#6B7280] hover:text-[#252525] dark:hover:text-white'
+                        }`}
+                      >
+                        Monthly Paid
+                      </button>
+                    </div>
+                  </div>
                   <Input
                     type="number"
                     min="0"
                     step="0.01"
                     autoComplete="off"
-                    placeholder="e.g. 25000"
-                    value={form.agreedAmount}
-                    onChange={(e) => setForm({ ...form, agreedAmount: e.target.value })}
+                    placeholder={form.billingType === 'MONTHLY' ? 'e.g. 5000 (monthly product fee)' : 'e.g. 25000'}
+                    value={form.billingType === 'MONTHLY' ? form.monthlyAmount : form.agreedAmount}
+                    onChange={(e) =>
+                      setForm(
+                        form.billingType === 'MONTHLY'
+                          ? { ...form, monthlyAmount: e.target.value }
+                          : { ...form, agreedAmount: e.target.value }
+                      )
+                    }
                   />
+                  {form.billingType === 'MONTHLY' && (
+                    <p className="mt-1 text-[11px] text-[#6B7280]">
+                      Product / recurring billing — collected monthly.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <Label>Website URL</Label>

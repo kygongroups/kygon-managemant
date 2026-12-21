@@ -792,5 +792,96 @@ class KygonApplicationIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalPaidValue").value(2000.0));
     }
+
+    @Test
+    void monthlyPaidClientBillingCalculatesMonthlyBalancesAndTotals() throws Exception {
+        Tokens admin = login("admin@kygon.com", "Kygon@2026");
+
+        MvcResult monthlyClientRes = mockMvc.perform(post("/api/v1/clients")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "companyName": "Kygon SaaS Retail",
+                                  "clientName": "Karthik",
+                                  "clientWork": "Retail Product Owner",
+                                  "serviceType": "SaaS",
+                                  "billingType": "MONTHLY",
+                                  "monthlyAmount": 5000,
+                                  "email": "karthik@kygonsaas.example",
+                                  "createPortalUser": false
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.billingType").value("MONTHLY"))
+                .andExpect(jsonPath("$.data.monthlyAmount").value(5000.0))
+                .andExpect(jsonPath("$.data.remainingBalance").value(5000.0))
+                .andReturn();
+        String clientId = objectMapper.readTree(monthlyClientRes.getResponse().getContentAsString())
+                .path("data").path("id").asText();
+
+        String thisMonthDate = java.time.LocalDate.now().toString();
+        String prevMonthDate = java.time.LocalDate.now().minusMonths(1).withDayOfMonth(15).toString();
+
+        // Record partial current-month payment (2,000) and verify remaining balance due this month is 3,000
+        mockMvc.perform(post("/api/v1/clients/" + clientId + "/payments")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"amount": 2000, "paymentDate": "%s", "paymentMethod": "UPI", "notes": "Part 1"}
+                                """.formatted(thisMonthDate)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/clients/" + clientId + "/financials")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.metrics.billingType").value("MONTHLY"))
+                .andExpect(jsonPath("$.data.metrics.monthlyAmount").value(5000.0))
+                .andExpect(jsonPath("$.data.metrics.amountReceived").value(2000.0))
+                .andExpect(jsonPath("$.data.metrics.currentMonthReceived").value(2000.0))
+                .andExpect(jsonPath("$.data.metrics.remainingBalance").value(3000.0));
+
+        // Record prior month collection (5,000) + remaining current-month (3,000) + expense (1,200)
+        mockMvc.perform(post("/api/v1/clients/" + clientId + "/payments")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"amount": 5000, "paymentDate": "%s", "paymentMethod": "BANK_TRANSFER", "notes": "Previous month fee"}
+                                """.formatted(prevMonthDate)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/clients/" + clientId + "/payments")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"amount": 3000, "paymentDate": "%s", "paymentMethod": "UPI", "notes": "Current month remainder"}
+                                """.formatted(thisMonthDate)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/clients/" + clientId + "/expenses")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Product Cloud Server", "category": "HOSTING", "amount": 1200}
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/clients/" + clientId + "/financials")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.metrics.amountReceived").value(10000.0))
+                .andExpect(jsonPath("$.data.metrics.currentMonthReceived").value(5000.0))
+                .andExpect(jsonPath("$.data.metrics.remainingBalance").value(0.0))
+                .andExpect(jsonPath("$.data.metrics.totalProjectCost").value(1200.0))
+                .andExpect(jsonPath("$.data.metrics.realizedCashPosition").value(8800.0));
+
+        MvcResult summaryRes = mockMvc.perform(get("/api/v1/finance/summary")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        double mrr = objectMapper.readTree(summaryRes.getResponse().getContentAsString())
+                .path("data").path("monthlyRecurringTotal").asDouble();
+        assertThat(mrr).isGreaterThanOrEqualTo(5000.0);
+    }
 }
 

@@ -12,3 +12,4 @@ public interface EmployeeTaskPaymentRepository extends JpaRepository<EmployeeTas
     List<EmployeeTaskPayment> findAllByTaskId(UUID taskId);
     Optional<EmployeeTaskPayment> findByTaskIdAndEmployeeId(UUID taskId, UUID employeeId);
 }
+

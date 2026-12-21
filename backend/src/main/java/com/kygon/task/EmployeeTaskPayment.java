@@ -50,3 +50,4 @@ public class EmployeeTaskPayment extends BaseEntity {
     @Column(columnDefinition = "TEXT")
     private String notes;
 }
+

@@ -35,6 +35,12 @@ public class Client extends BaseEntity {
     @Column(name = "agreed_amount", precision = 19, scale = 4)
     private BigDecimal agreedAmount;
 
+    @Column(name = "billing_type", nullable = false, length = 30)
+    private String billingType = "ONE_TIME";
+
+    @Column(name = "monthly_amount", precision = 19, scale = 4)
+    private BigDecimal monthlyAmount;
+
     @Column(length = 100)
     private String industry;
 

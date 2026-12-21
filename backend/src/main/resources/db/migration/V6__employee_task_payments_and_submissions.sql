@@ -36,3 +36,4 @@ CREATE TABLE employee_task_payments (
 
 CREATE INDEX idx_emp_task_pay_employee ON employee_task_payments(employee_id);
 CREATE INDEX idx_emp_task_pay_status ON employee_task_payments(status);
+
