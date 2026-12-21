@@ -1,13 +1,10 @@
 .git
-frontend/node_modules
-frontend/dist
+frontend
 docs
 README.md
 render.yaml
 backend/target
 backend/kygon-storage
 backend/.env
-frontend/.env
 *.log
-*.tsbuildinfo
 
