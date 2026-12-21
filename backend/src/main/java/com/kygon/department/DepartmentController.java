@@ -38,7 +38,7 @@ public class DepartmentController {
     private final AuditService auditService;
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER')")
     @Transactional(readOnly = true)
     public ApiResponse<List<DepartmentDto>> list() {
         List<Department> departments = departmentRepository.findAllByDeletedAtIsNullOrderByNameAsc();
@@ -53,7 +53,7 @@ public class DepartmentController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER')")
     @Transactional(readOnly = true)
     public ApiResponse<DepartmentDetailDto> getById(@PathVariable UUID id) {
         Department dept = departmentRepository.findById(id)

@@ -3,6 +3,9 @@ package com.kygon;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -13,10 +16,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -283,6 +288,509 @@ class KygonApplicationIntegrationTest {
         mockMvc.perform(get("/api/v1/projects/" + proj2Id)
                         .header("Authorization", "Bearer " + client.accessToken()))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void clientPaymentProjectCostAndProfitTrackingWorksAndEnforcesRbac() throws Exception {
+        Tokens admin = login("admin@kygon.com", "Kygon@2026");
+        Tokens manager = login("manager@kygon.com", "Kygon@2026");
+        Tokens employee = login("employee@kygon.com", "Kygon@2026");
+        Tokens acmeClient = login("client@acme.com", "Kygon@2026");
+
+        String createClientPayload = """
+                {
+                  "companyName": "Gamma Enterprises",
+                  "clientName": "Alice Gamma",
+                  "clientWork": "ERP Modernization",
+                  "serviceType": "FULL_STACK",
+                  "agreedAmount": 100000.00,
+                  "email": "gamma@enterprise.example",
+                  "createPortalUser": false
+                }
+                """;
+        MvcResult clientRes = mockMvc.perform(post("/api/v1/clients")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createClientPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.agreedAmount").value(100000.0))
+                .andExpect(jsonPath("$.data.remainingBalance").value(100000.0))
+                .andReturn();
+        String gammaId = objectMapper.readTree(clientRes.getResponse().getContentAsString())
+                .path("data").path("id").asText();
+
+        // Record two direct client payments totaling 65,000
+        MvcResult pay1Res = mockMvc.perform(post("/api/v1/clients/" + gammaId + "/payments")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 40000,
+                                  "paymentDate": "2026-12-10",
+                                  "paymentMethod": "BANK_TRANSFER",
+                                  "referenceNumber": "TXN-GAMMA-001",
+                                  "notes": "Initial advance"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.amount").value(40000.0))
+                .andReturn();
+        String pay1Id = objectMapper.readTree(pay1Res.getResponse().getContentAsString())
+                .path("data").path("id").asText();
+
+        mockMvc.perform(post("/api/v1/clients/" + gammaId + "/payments")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 25000,
+                                  "paymentDate": "2026-12-15",
+                                  "paymentMethod": "UPI",
+                                  "referenceNumber": "TXN-GAMMA-002",
+                                  "notes": "Milestone 1 payment"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.amount").value(25000.0));
+
+        // Record project expenses across all required cost categories totaling 40,000
+        MvcResult exp1Res = mockMvc.perform(post("/api/v1/clients/" + gammaId + "/expenses")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Backend & Frontend Engineering",
+                                  "category": "DEVELOPMENT",
+                                  "amount": 18000,
+                                  "expenseDate": "2026-12-11",
+                                  "vendor": "Kygon Engineering",
+                                  "notes": "Core sprint hours"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.category").value("DEVELOPMENT"))
+                .andReturn();
+        String exp1Id = objectMapper.readTree(exp1Res.getResponse().getContentAsString())
+                .path("data").path("id").asText();
+
+        String[] extraExpenses = {
+                """
+                {"title":"Managed Postgres & App Cloud","category":"HOSTING","amount":4500,"expenseDate":"2026-12-12","vendor":"AWS","notes":"Prod hosting"}
+                """,
+                """
+                {"title":"Monitoring & Design SaaS","category":"SOFTWARE","amount":2500,"expenseDate":"2026-12-13","vendor":"Figma","notes":"Annual seats"}
+                """,
+                """
+                {"title":"QA Testing Devices","category":"HARDWARE","amount":10000,"expenseDate":"2026-12-14","vendor":"Dell","notes":"Test workstation"}
+                """,
+                """
+                {"title":"SSL & Domain Registrar","category":"OTHER","amount":5000,"expenseDate":"2026-12-16","vendor":"Cloudflare","notes":"Security setup"}
+                """
+        };
+        for (String expenseJson : extraExpenses) {
+            mockMvc.perform(post("/api/v1/clients/" + gammaId + "/expenses")
+                            .header("Authorization", "Bearer " + admin.accessToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(expenseJson))
+                    .andExpect(status().isOk());
+        }
+
+        // Verify Client Details financial endpoint metrics and histories
+        mockMvc.perform(get("/api/v1/clients/" + gammaId + "/financials")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.metrics.agreedAmount").value(100000.0))
+                .andExpect(jsonPath("$.data.metrics.amountReceived").value(65000.0))
+                .andExpect(jsonPath("$.data.metrics.remainingBalance").value(35000.0))
+                .andExpect(jsonPath("$.data.metrics.totalProjectCost").value(40000.0))
+                .andExpect(jsonPath("$.data.metrics.expectedProfit").value(60000.0))
+                .andExpect(jsonPath("$.data.metrics.realizedCashPosition").value(25000.0))
+                .andExpect(jsonPath("$.data.metrics.paymentCount").value(2))
+                .andExpect(jsonPath("$.data.metrics.expenseCount").value(5))
+                .andExpect(jsonPath("$.data.payments.length()").value(2))
+                .andExpect(jsonPath("$.data.expenses.length()").value(5));
+
+        // Verify Finance Dashboard client portfolio summary includes exact calculated values
+        MvcResult portfolioRes = mockMvc.perform(get("/api/v1/finance/clients-summary")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode portfolioRows = objectMapper.readTree(portfolioRes.getResponse().getContentAsString()).path("data");
+        JsonNode gammaRow = null;
+        for (JsonNode row : portfolioRows) {
+            if (gammaId.equals(row.path("clientId").asText())) {
+                gammaRow = row;
+                break;
+            }
+        }
+        assertThat(gammaRow).isNotNull();
+        assertThat(gammaRow.path("agreedAmount").asDouble()).isEqualTo(100000.0);
+        assertThat(gammaRow.path("amountReceived").asDouble()).isEqualTo(65000.0);
+        assertThat(gammaRow.path("remainingBalance").asDouble()).isEqualTo(35000.0);
+        assertThat(gammaRow.path("totalProjectCost").asDouble()).isEqualTo(40000.0);
+        assertThat(gammaRow.path("expectedProfit").asDouble()).isEqualTo(60000.0);
+        assertThat(gammaRow.path("realizedCashPosition").asDouble()).isEqualTo(25000.0);
+
+        // RBAC enforcement: only SUPER_ADMIN can record or delete client payments/expenses
+        mockMvc.perform(post("/api/v1/clients/" + gammaId + "/payments")
+                        .header("Authorization", "Bearer " + employee.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":1000}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/clients/" + gammaId + "/payments")
+                        .header("Authorization", "Bearer " + manager.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":1000}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/clients/" + gammaId + "/expenses")
+                        .header("Authorization", "Bearer " + manager.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Unauthorized\",\"category\":\"OTHER\",\"amount\":100}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/clients/" + gammaId + "/expenses/" + exp1Id)
+                        .header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isForbidden());
+
+        // Cross-client isolation: Acme client cannot view Gamma financial ledger
+        mockMvc.perform(get("/api/v1/clients/" + gammaId + "/financials")
+                        .header("Authorization", "Bearer " + acmeClient.accessToken()))
+                .andExpect(status().isForbidden());
+
+        // Own client access: Acme client can view own backfilled financial ledger
+        MvcResult acmeFinRes = mockMvc.perform(get("/api/v1/clients/88888888-8888-8888-8888-888888888801/financials")
+                        .header("Authorization", "Bearer " + acmeClient.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode acmeMetrics = objectMapper.readTree(acmeFinRes.getResponse().getContentAsString())
+                .path("data").path("metrics");
+        assertThat(acmeMetrics.path("amountReceived").asDouble()).isGreaterThanOrEqualTo(25000.0);
+        assertThat(acmeMetrics.path("totalProjectCost").asDouble()).isGreaterThanOrEqualTo(1450.0);
+
+        // Delete 1 payment (40,000) and 1 expense (18,000) and confirm automatic recalculation
+        mockMvc.perform(delete("/api/v1/clients/" + gammaId + "/payments/" + pay1Id)
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/clients/" + gammaId + "/expenses/" + exp1Id)
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/clients/" + gammaId + "/financials")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.metrics.agreedAmount").value(100000.0))
+                .andExpect(jsonPath("$.data.metrics.amountReceived").value(25000.0))
+                .andExpect(jsonPath("$.data.metrics.remainingBalance").value(75000.0))
+                .andExpect(jsonPath("$.data.metrics.totalProjectCost").value(22000.0))
+                .andExpect(jsonPath("$.data.metrics.expectedProfit").value(78000.0))
+                .andExpect(jsonPath("$.data.metrics.realizedCashPosition").value(3000.0))
+                .andExpect(jsonPath("$.data.metrics.paymentCount").value(1))
+                .andExpect(jsonPath("$.data.metrics.expenseCount").value(4));
+    }
+
+    @Test
+    void adminDashboardComputesExecutiveKpisAndRevenueMetrics() throws Exception {
+        Tokens admin = login("admin@kygon.com", "Kygon@2026");
+
+        MvcResult beforeRes = mockMvc.perform(get("/api/v1/analytics/dashboard")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value("SUPER_ADMIN"))
+                .andReturn();
+        JsonNode before = objectMapper.readTree(beforeRes.getResponse().getContentAsString())
+                .path("data").path("metrics");
+
+        long beforeEmployees = before.path("totalEmployees").asLong();
+        long beforeProjects = before.path("totalProjects").asLong();
+        BigDecimal beforeClientPay = before.path("totalClientPay").decimalValue();
+        BigDecimal beforeProjectBudget = before.path("totalProjectBudget").decimalValue();
+        BigDecimal beforeExpenses = before.path("totalExpenses").decimalValue();
+        BigDecimal beforeRevenue = before.path("totalRevenue").decimalValue();
+        BigDecimal beforeMonthlyAvg = before.path("monthlyRevenueAvg").decimalValue();
+        long beforeMonths = before.path("revenueMonthCount").asLong();
+
+        assertThat(beforeEmployees).isGreaterThanOrEqualTo(3L);
+        assertThat(beforeProjects).isGreaterThanOrEqualTo(1L);
+        assertThat(beforeMonths).isGreaterThanOrEqualTo(1L);
+        assertThat(beforeRevenue.setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(beforeClientPay.subtract(beforeProjectBudget).subtract(beforeExpenses).setScale(2, RoundingMode.HALF_UP));
+        assertThat(beforeMonthlyAvg.setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(beforeClientPay.divide(BigDecimal.valueOf(beforeMonths), 2, RoundingMode.HALF_UP));
+
+        // Create a dedicated client, project with budget, direct client payment, and expense
+        MvcResult clientRes = mockMvc.perform(post("/api/v1/clients")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "companyName": "Delta Systems",
+                                  "agreedAmount": 80000,
+                                  "email": "delta@systems.example",
+                                  "createPortalUser": false
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        String clientId = objectMapper.readTree(clientRes.getResponse().getContentAsString()).path("data").path("id").asText();
+
+        mockMvc.perform(post("/api/v1/projects")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Delta Platform Rollout",
+                                  "clientId": "%s",
+                                  "status": "PLANNING",
+                                  "budget": 20000
+                                }
+                                """.formatted(clientId)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/clients/" + clientId + "/payments")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 50000,
+                                  "paymentMethod": "BANK_TRANSFER",
+                                  "notes": "Initial client pay"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/clients/" + clientId + "/expenses")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Cloud Infra & Licenses",
+                                  "category": "OTHER",
+                                  "amount": 5000
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        MvcResult afterRes = mockMvc.perform(get("/api/v1/analytics/dashboard")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode after = objectMapper.readTree(afterRes.getResponse().getContentAsString())
+                .path("data").path("metrics");
+
+        long afterMonths = after.path("revenueMonthCount").asLong();
+        BigDecimal afterClientPay = after.path("totalClientPay").decimalValue();
+
+        assertThat(after.path("totalProjects").asLong()).isEqualTo(beforeProjects + 1L);
+        assertThat(afterClientPay.setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(beforeClientPay.add(new BigDecimal("50000.00")));
+        assertThat(after.path("totalProjectBudget").decimalValue().setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(beforeProjectBudget.add(new BigDecimal("20000.00")));
+        assertThat(after.path("totalExpenses").decimalValue().setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(beforeExpenses.add(new BigDecimal("5000.00")));
+        // Net totalRevenue delta = +50000 (client pay) - 20000 (project budget) - 5000 (expenses) = +25000
+        assertThat(after.path("totalRevenue").decimalValue().setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(beforeRevenue.add(new BigDecimal("25000.00")));
+        assertThat(after.path("monthlyRevenueAvg").decimalValue().setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(afterClientPay.divide(BigDecimal.valueOf(afterMonths), 2, RoundingMode.HALF_UP));
+    }
+
+    @Test
+    void ownerControlledTaskAssignmentPaymentAndEmployeeIsolation() throws Exception {
+        Tokens admin = login("admin@kygon.com", "Kygon@2026");
+        Tokens manager = login("manager@kygon.com", "Kygon@2026");
+        Tokens employeeA = login("employee@kygon.com", "Kygon@2026");
+
+        // Owner creates a second employee account with individual login credentials
+        MvcResult bobEmpRes = mockMvc.perform(post("/api/v1/employees")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "firstName": "Bob",
+                                  "lastName": "Worker",
+                                  "email": "bob.worker@kygon.com",
+                                  "joiningDate": "2026-12-10",
+                                  "createUserAccount": true,
+                                  "role": "EMPLOYEE",
+                                  "initialPassword": "WorkerPass@2026"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        String bobEmpId = objectMapper.readTree(bobEmpRes.getResponse().getContentAsString()).path("data").path("id").asText();
+        Tokens bob = login("bob.worker@kygon.com", "WorkerPass@2026");
+
+        // Strict employee isolation checks: cannot access other employees, departments, projects, clients, finance, or docs
+        mockMvc.perform(get("/api/v1/employees").header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/employees/all").header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/employees/" + bobEmpId).header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/employees/me").header("Authorization", "Bearer " + bob.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.email").value("bob.worker@kygon.com"));
+        mockMvc.perform(get("/api/v1/departments").header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/projects").header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/clients").header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/finance/summary").header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/documents").header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isForbidden());
+
+        // Only Owner can create payable standalone tasks or set task amounts
+        mockMvc.perform(post("/api/v1/tasks")
+                        .header("Authorization", "Bearer " + manager.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "projectId": "99999999-9999-9999-9999-999999999901",
+                                  "title": "Unauthorized Paid Task",
+                                  "taskAmount": 2000,
+                                  "assigneeIds": ["%s"]
+                                }
+                                """.formatted(bobEmpId)))
+                .andExpect(status().isForbidden());
+
+        // Owner creates Website Homepage Development task for Bob with Rs 2,000 amount
+        MvcResult taskRes = mockMvc.perform(post("/api/v1/tasks")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Website Homepage Development",
+                                  "description": "Develop responsive corporate homepage",
+                                  "requirements": "Must match Red and White brand guidelines",
+                                  "dueDate": "2027-01-31",
+                                  "taskAmount": 2000,
+                                  "assigneeIds": ["%s"]
+                                }
+                                """.formatted(bobEmpId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("ASSIGNED"))
+                .andExpect(jsonPath("$.data.paymentStatus").value("NOT_SUBMITTED"))
+                .andExpect(jsonPath("$.data.taskAmount").value(2000.0))
+                .andReturn();
+        String taskId = objectMapper.readTree(taskRes.getResponse().getContentAsString()).path("data").path("id").asText();
+
+        // Employee A cannot see Bob's assigned task
+        MvcResult empAListRes = mockMvc.perform(get("/api/v1/tasks")
+                        .header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode empATasks = objectMapper.readTree(empAListRes.getResponse().getContentAsString()).path("data");
+        for (JsonNode item : empATasks) {
+            assertThat(item.path("id").asText()).isNotEqualTo(taskId);
+        }
+        mockMvc.perform(get("/api/v1/tasks/" + taskId).header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isForbidden());
+
+        // Bob sees his task without confidential project/client fields, uploads work, and submits
+        mockMvc.perform(get("/api/v1/tasks").header("Authorization", "Bearer " + bob.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value(taskId))
+                .andExpect(jsonPath("$.data[0].taskAmount").value(2000.0))
+                .andExpect(jsonPath("$.data[0].projectName").isEmpty());
+
+        MockMultipartFile workFile = new MockMultipartFile("file", "homepage.zip", "application/zip", "zip-bytes".getBytes());
+        mockMvc.perform(multipart("/api/v1/tasks/" + taskId + "/attachments")
+                        .file(workFile)
+                        .header("Authorization", "Bearer " + bob.accessToken()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/tasks/" + taskId + "/submit")
+                        .header("Authorization", "Bearer " + bob.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"submissionNotes\": \"Completed homepage hero and footer\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("UNDER_REVIEW"))
+                .andExpect(jsonPath("$.data.paymentStatus").value("SUBMITTED"));
+
+        // Employees & Managers cannot approve submissions, alter task amounts, or authorize payments
+        mockMvc.perform(post("/api/v1/tasks/" + taskId + "/review")
+                        .header("Authorization", "Bearer " + bob.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\": \"APPROVE\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/tasks/" + taskId + "/review")
+                        .header("Authorization", "Bearer " + manager.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\": \"APPROVE\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/v1/tasks/" + taskId + "/payment-status")
+                        .header("Authorization", "Bearer " + bob.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"PAID\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/v1/tasks/" + taskId)
+                        .header("Authorization", "Bearer " + bob.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"Website Homepage Development\", \"taskAmount\": 9999}"))
+                .andExpect(status().isForbidden());
+
+        // Owner transitions: Under Review -> Revision Required -> Bob resubmits -> Approved -> Payment Pending -> Paid
+        mockMvc.perform(post("/api/v1/tasks/" + taskId + "/review")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\": \"UNDER_REVIEW\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentStatus").value("UNDER_REVIEW"));
+
+        mockMvc.perform(post("/api/v1/tasks/" + taskId + "/review")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\": \"REVISION_REQUIRED\", \"reviewComment\": \"Please add mobile spacing\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("REVISION_REQUIRED"))
+                .andExpect(jsonPath("$.data.paymentStatus").value("REVISION_REQUIRED"));
+
+        mockMvc.perform(post("/api/v1/tasks/" + taskId + "/submit")
+                        .header("Authorization", "Bearer " + bob.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"submissionNotes\": \"Fixed mobile spacing\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentStatus").value("SUBMITTED"));
+
+        mockMvc.perform(post("/api/v1/tasks/" + taskId + "/review")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\": \"APPROVE\", \"reviewComment\": \"Approved cleanly\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.data.paymentStatus").value("APPROVED"));
+
+        mockMvc.perform(get("/api/v1/tasks/my-payments").header("Authorization", "Bearer " + bob.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalApprovedPayable").value(2000.0))
+                .andExpect(jsonPath("$.data.totalPaid").value(0.0))
+                .andExpect(jsonPath("$.data.payments[0].status").value("APPROVED"));
+
+        mockMvc.perform(patch("/api/v1/tasks/" + taskId + "/payment-status")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"PAYMENT_PENDING\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentStatus").value("PAYMENT_PENDING"));
+
+        mockMvc.perform(patch("/api/v1/tasks/" + taskId + "/payment-status")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"PAID\", \"paymentMethod\": \"UPI\", \"paymentReference\": \"UTR-2000-BOB\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentStatus").value("PAID"));
+
+        mockMvc.perform(get("/api/v1/tasks/my-payments").header("Authorization", "Bearer " + bob.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalApprovedPayable").value(0.0))
+                .andExpect(jsonPath("$.data.totalPaid").value(2000.0))
+                .andExpect(jsonPath("$.data.payments[0].status").value("PAID"))
+                .andExpect(jsonPath("$.data.payments[0].paymentReference").value("UTR-2000-BOB"));
+
+        mockMvc.perform(get("/api/v1/tasks/owner/payments").header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalPaidValue").value(2000.0));
     }
 }
 

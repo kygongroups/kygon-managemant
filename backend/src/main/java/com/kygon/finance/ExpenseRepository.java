@@ -7,5 +7,6 @@ import java.util.UUID;
 
 public interface ExpenseRepository extends JpaRepository<Expense, UUID> {
     List<Expense> findAllByOrderByExpenseDateDescCreatedAtDesc();
+    List<Expense> findAllByClientIdOrderByExpenseDateDescCreatedAtDesc(UUID clientId);
 }
 

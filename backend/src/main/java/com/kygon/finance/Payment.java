@@ -24,8 +24,11 @@ public class Payment {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "invoice_id", nullable = false)
+    @Column(name = "invoice_id")
     private UUID invoiceId;
+
+    @Column(name = "client_id")
+    private UUID clientId;
 
     @Column(name = "receipt_number", nullable = false, unique = true, length = 60)
     private String receiptNumber;

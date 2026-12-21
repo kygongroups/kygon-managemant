@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, LayoutGrid, Table as TableIcon, CalendarDays, Paperclip, Send, Download } from 'lucide-react';
+import { Plus, Search, LayoutGrid, Table as TableIcon, CalendarDays, Paperclip, Send, Download, IndianRupee } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { taskService } from '@/services/taskService';
 import { projectService } from '@/services/projectService';
 import { employeeService } from '@/services/employeeService';
+import { EmployeeDashboardPage } from '@/pages/employee/EmployeeDashboardPage';
 import {
   Button,
   Card,
@@ -20,16 +22,25 @@ import {
   Textarea,
 } from '@/components/ui';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { formatDate, formatDateTime, formatFileSize, formatLabel, getErrorMessage, triggerBlobDownload } from '@/utils/format';
+import { formatCurrency, formatDate, formatDateTime, formatFileSize, formatLabel, getErrorMessage, triggerBlobDownload } from '@/utils/format';
 import type { Task, TaskPriority, TaskStatus } from '@/types';
 
-const TASK_STATUSES: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'UNDER_REVIEW', 'COMPLETED', 'BLOCKED'];
+const TASK_STATUSES: TaskStatus[] = ['TODO', 'ASSIGNED', 'IN_PROGRESS', 'UNDER_REVIEW', 'REVISION_REQUIRED', 'COMPLETED', 'BLOCKED'];
 const TASK_PRIORITIES: TaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
 
 export const TasksPage: React.FC = () => {
   const { hasRole } = useAuth();
+  if (hasRole('EMPLOYEE') && !hasRole('SUPER_ADMIN', 'MANAGER')) {
+    return <EmployeeDashboardPage />;
+  }
+  return <AdminManagerTasksView />;
+};
+
+const AdminManagerTasksView: React.FC = () => {
+  const { hasRole } = useAuth();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
+  const isOwner = hasRole('SUPER_ADMIN');
   const canCreateOrEdit = hasRole('SUPER_ADMIN', 'MANAGER');
 
   const [view, setView] = useState<'kanban' | 'table' | 'calendar'>('kanban');
@@ -49,10 +60,12 @@ export const TasksPage: React.FC = () => {
     projectId: '',
     title: '',
     description: '',
+    requirements: '',
     status: 'TODO' as TaskStatus,
     priority: 'MEDIUM' as TaskPriority,
     dueDate: '',
     estimatedHours: '',
+    taskAmount: '',
     assigneeIds: [] as string[],
   });
 
@@ -71,11 +84,13 @@ export const TasksPage: React.FC = () => {
   const { data: projects = [] } = useQuery({
     queryKey: ['projects-for-tasks'],
     queryFn: () => projectService.list({ archived: false }),
+    enabled: canCreateOrEdit,
   });
 
   const { data: employees = [] } = useQuery({
     queryKey: ['employees-compact'],
     queryFn: employeeService.listCompact,
+    enabled: canCreateOrEdit,
   });
 
   const { data: taskDetail } = useQuery({
@@ -87,13 +102,15 @@ export const TasksPage: React.FC = () => {
   const saveTaskMutation = useMutation({
     mutationFn: () => {
       const payload = {
-        projectId: form.projectId,
+        projectId: form.projectId || undefined,
         title: form.title,
         description: form.description || undefined,
+        requirements: form.requirements || undefined,
         status: form.status,
         priority: form.priority,
         dueDate: form.dueDate || undefined,
         estimatedHours: form.estimatedHours ? Number(form.estimatedHours) : undefined,
+        taskAmount: isOwner && form.taskAmount !== '' ? Number(form.taskAmount) : undefined,
         assigneeIds: form.assigneeIds,
       };
       return editingTask ? taskService.update(editingTask.id, payload) : taskService.create(payload);
@@ -139,13 +156,15 @@ export const TasksPage: React.FC = () => {
   const openCreate = () => {
     setEditingTask(null);
     setForm({
-      projectId: projects[0]?.id || '',
+      projectId: isOwner ? '' : projects[0]?.id || '',
       title: '',
       description: '',
-      status: 'TODO',
+      requirements: '',
+      status: isOwner ? 'ASSIGNED' : 'TODO',
       priority: 'MEDIUM',
       dueDate: '',
       estimatedHours: '',
+      taskAmount: '',
       assigneeIds: [],
     });
     setCreateModal(true);
@@ -154,13 +173,15 @@ export const TasksPage: React.FC = () => {
   const openEdit = (t: Task) => {
     setEditingTask(t);
     setForm({
-      projectId: t.projectId,
+      projectId: t.projectId || '',
       title: t.title,
       description: t.description || '',
+      requirements: t.requirements || '',
       status: t.status,
       priority: t.priority,
       dueDate: t.dueDate || '',
       estimatedHours: t.estimatedHours != null ? String(t.estimatedHours) : '',
+      taskAmount: t.taskAmount != null ? String(t.taskAmount) : '',
       assigneeIds: t.assignees.map((a) => a.employeeId),
     });
     setCreateModal(true);
@@ -216,6 +237,13 @@ export const TasksPage: React.FC = () => {
                 <CalendarDays className="h-3.5 w-3.5" /> Calendar
               </button>
             </div>
+            {isOwner && (
+              <Link to="/task-payments">
+                <Button variant="secondary">
+                  <IndianRupee className="h-4 w-4" /> Task Payments & Reviews
+                </Button>
+              </Link>
+            )}
             {canCreateOrEdit && (
               <Button onClick={openCreate}>
                 <Plus className="h-4 w-4" /> Create Task
@@ -292,7 +320,7 @@ export const TasksPage: React.FC = () => {
                       className="rounded-lg border border-[#E5E7EB] bg-white p-3 shadow-sm dark:border-[#2E3038] dark:bg-[#1D1E22]"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-[#DC2626]">{t.projectCode}</span>
+                        <span className="text-[11px] font-semibold text-[#DC2626]">{t.projectCode || 'DIRECT'}</span>
                         <StatusBadge value={t.priority} />
                       </div>
                       <button
@@ -304,6 +332,12 @@ export const TasksPage: React.FC = () => {
                       <p className="mt-1 text-xs text-[#6B7280]">
                         {t.assignees.map((a) => a.fullName).join(', ') || 'Unassigned'}
                       </p>
+                      {(t.taskAmount ?? 0) > 0 && (
+                        <div className="mt-1.5 flex items-center justify-between text-[11px]">
+                          <span className="font-bold text-[#252525] dark:text-white">{formatCurrency(t.taskAmount ?? 0)}</span>
+                          <StatusBadge value={t.paymentStatus || 'NOT_SUBMITTED'} />
+                        </div>
+                      )}
                       <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-[#E5E7EB] dark:border-[#2E3038]">
                         <span className={`text-[11px] ${t.overdue ? 'font-bold text-[#991B1B]' : 'text-[#6B7280]'}`}>
                           {t.dueDate ? formatDate(t.dueDate) : 'No due date'}
@@ -334,6 +368,7 @@ export const TasksPage: React.FC = () => {
                   <th className="px-4 py-3">Task</th>
                   <th className="px-4 py-3">Project</th>
                   <th className="px-4 py-3">Assignees</th>
+                  <th className="px-4 py-3">Amount & Pay</th>
                   <th className="px-4 py-3">Priority</th>
                   <th className="px-4 py-3">Due Date</th>
                   <th className="px-4 py-3">Status</th>
@@ -351,8 +386,12 @@ export const TasksPage: React.FC = () => {
                         {t.title}
                       </button>
                     </td>
-                    <td className="px-4 py-3 text-xs text-[#6B7280]">{t.projectCode} — {t.projectName}</td>
+                    <td className="px-4 py-3 text-xs text-[#6B7280]">{t.projectCode ? `${t.projectCode} — ${t.projectName}` : 'Standalone'}</td>
                     <td className="px-4 py-3 text-xs">{t.assignees.map((a) => a.fullName).join(', ') || '—'}</td>
+                    <td className="px-4 py-3 text-xs">
+                      <div className="font-semibold text-[#252525] dark:text-white">{formatCurrency(t.taskAmount ?? 0)}</div>
+                      <div className="mt-0.5"><StatusBadge value={t.paymentStatus || 'NOT_SUBMITTED'} /></div>
+                    </td>
                     <td className="px-4 py-3"><StatusBadge value={t.priority} /></td>
                     <td className={`px-4 py-3 text-xs ${t.overdue ? 'font-bold text-[#991B1B]' : 'text-[#6B7280]'}`}>
                       {formatDate(t.dueDate)} {t.overdue && '(Overdue)'}
@@ -426,9 +465,9 @@ export const TasksPage: React.FC = () => {
           className="space-y-4"
         >
           <div>
-            <Label>Project *</Label>
-            <Select required disabled={Boolean(editingTask)} value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
-              <option value="">Select project</option>
+            <Label>{isOwner ? 'Project (Optional)' : 'Project *'}</Label>
+            <Select required={!isOwner} disabled={Boolean(editingTask)} value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+              <option value="">{isOwner ? 'Standalone Employee Task' : 'Select project'}</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>{p.code} — {p.name}</option>
               ))}
@@ -463,10 +502,20 @@ export const TasksPage: React.FC = () => {
               <Label>Estimated Hours</Label>
               <Input type="number" step="0.5" value={form.estimatedHours} onChange={(e) => setForm({ ...form, estimatedHours: e.target.value })} />
             </div>
+            {isOwner && (
+              <div className="col-span-2">
+                <Label>Task Payment Amount (₹)</Label>
+                <Input type="number" min="0" step="0.01" placeholder="2000" value={form.taskAmount} onChange={(e) => setForm({ ...form, taskAmount: e.target.value })} />
+              </div>
+            )}
           </div>
           <div>
             <Label>Description</Label>
             <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          </div>
+          <div>
+            <Label>Requirements</Label>
+            <Textarea value={form.requirements} onChange={(e) => setForm({ ...form, requirements: e.target.value })} />
           </div>
           <div>
             <Label>Assignees</Label>
@@ -498,7 +547,15 @@ export const TasksPage: React.FC = () => {
         open={Boolean(detailTaskId)}
         onClose={() => setDetailTaskId(null)}
         title={taskDetail?.task.title || 'Task Details'}
-        subtitle={taskDetail ? `${taskDetail.task.projectCode} · ${taskDetail.task.projectName}` : ''}
+        subtitle={
+          taskDetail
+            ? `${
+                taskDetail.task.projectCode
+                  ? `${taskDetail.task.projectCode} · ${taskDetail.task.projectName}`
+                  : 'Standalone Employee Task'
+              }${(taskDetail.task.taskAmount ?? 0) > 0 ? ` · Payment: ${formatCurrency(taskDetail.task.taskAmount ?? 0)}` : ''}`
+            : ''
+        }
         maxWidth="max-w-2xl"
       >
         {taskDetail ? (
@@ -507,6 +564,7 @@ export const TasksPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <StatusBadge value={taskDetail.task.status} />
                 <StatusBadge value={taskDetail.task.priority} />
+                <StatusBadge value={taskDetail.task.paymentStatus || 'NOT_SUBMITTED'} />
               </div>
               <Select
                 value={taskDetail.task.status}
@@ -522,6 +580,12 @@ export const TasksPage: React.FC = () => {
             <p className="text-sm text-[#252525] dark:text-gray-200 whitespace-pre-line">
               {taskDetail.task.description || 'No description provided.'}
             </p>
+            {taskDetail.task.requirements && (
+              <div className="rounded-lg bg-[#F9FAFB] p-3 text-xs dark:bg-[#16171B]">
+                <p className="font-semibold uppercase text-[#6B7280]">Requirements</p>
+                <p className="mt-1 whitespace-pre-line">{taskDetail.task.requirements}</p>
+              </div>
+            )}
 
             {/* Attachments */}
             <div className="border-t border-[#E5E7EB] pt-4 dark:border-[#2E3038]">

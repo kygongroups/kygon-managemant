@@ -6,6 +6,7 @@ import com.kygon.employee.Employee;
 import com.kygon.employee.EmployeeRepository;
 import com.kygon.exception.BusinessException;
 import com.kygon.exception.ResourceNotFoundException;
+import com.kygon.finance.FinanceService;
 import com.kygon.notification.NotificationService;
 import com.kygon.security.SecurityUtils;
 import com.kygon.user.Role;
@@ -13,6 +14,7 @@ import com.kygon.user.RoleRepository;
 import com.kygon.user.User;
 import com.kygon.user.UserRepository;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Builder;
@@ -33,6 +35,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +56,7 @@ public class ClientController {
     private final PasswordEncoder passwordEncoder;
     private final NotificationService notificationService;
     private final AuditService auditService;
+    private final FinanceService financeService;
 
     @GetMapping
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','CLIENT')")
@@ -60,6 +64,7 @@ public class ClientController {
     public ApiResponse<List<ClientDto>> list(@RequestParam(required = false) String search) {
         Map<UUID, Employee> empMap = employeeRepository.findAll().stream()
                 .collect(Collectors.toMap(Employee::getId, e -> e));
+        Map<UUID, FinanceService.ClientFinancialMetrics> metricsMap = financeService.computeMetricsForAllClients();
 
         List<Client> clients;
         if (SecurityUtils.isClient()) {
@@ -88,7 +93,7 @@ public class ClientController {
                     .toList();
         }
 
-        return ApiResponse.ok(clients.stream().map(c -> toDto(c, empMap)).toList());
+        return ApiResponse.ok(clients.stream().map(c -> toDto(c, empMap, metricsMap.get(c.getId()))).toList());
     }
 
     @GetMapping("/me")
@@ -97,7 +102,8 @@ public class ClientController {
     public ApiResponse<ClientDto> me() {
         Client self = clientRepository.findByUserIdAndDeletedAtIsNull(SecurityUtils.currentUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("Client profile not found"));
-        return ApiResponse.ok(toDto(self, Map.of()));
+        FinanceService.ClientFinancialMetrics metrics = financeService.getClientFinancialDetails(self.getId()).getMetrics();
+        return ApiResponse.ok(toDto(self, Map.of(), metrics));
     }
 
     @GetMapping("/{id}")
@@ -108,7 +114,49 @@ public class ClientController {
                 .filter(c -> c.getDeletedAt() == null)
                 .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
         enforceClientAccess(client);
-        return ApiResponse.ok(toDto(client, Map.of()));
+        FinanceService.ClientFinancialMetrics metrics = financeService.getClientFinancialDetails(id).getMetrics();
+        return ApiResponse.ok(toDto(client, Map.of(), metrics));
+    }
+
+    @GetMapping("/{id}/financials")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','CLIENT')")
+    @Transactional(readOnly = true)
+    public ApiResponse<FinanceService.ClientFinancialDetailDto> getFinancials(@PathVariable UUID id) {
+        Client client = clientRepository.findById(id)
+                .filter(c -> c.getDeletedAt() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
+        enforceClientAccess(client);
+        return ApiResponse.ok(financeService.getClientFinancialDetails(id));
+    }
+
+    @PostMapping("/{id}/payments")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<FinanceService.PaymentDto> recordPayment(
+            @PathVariable UUID id,
+            @Valid @RequestBody FinanceService.ClientPaymentRequest request) {
+        return ApiResponse.ok("Client payment recorded", financeService.recordClientPayment(id, request));
+    }
+
+    @DeleteMapping("/{id}/payments/{paymentId}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<Void> deletePayment(@PathVariable UUID id, @PathVariable UUID paymentId) {
+        financeService.deleteClientPayment(id, paymentId);
+        return ApiResponse.ok("Payment deleted", null);
+    }
+
+    @PostMapping("/{id}/expenses")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<FinanceService.ExpenseDto> recordExpense(
+            @PathVariable UUID id,
+            @Valid @RequestBody FinanceService.ClientExpenseRequest request) {
+        return ApiResponse.ok("Project expense recorded", financeService.createClientExpense(id, request));
+    }
+
+    @DeleteMapping("/{id}/expenses/{expenseId}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<Void> deleteExpense(@PathVariable UUID id, @PathVariable UUID expenseId) {
+        financeService.deleteClientExpense(id, expenseId);
+        return ApiResponse.ok("Expense deleted", null);
     }
 
     @PostMapping
@@ -175,7 +223,8 @@ public class ClientController {
         }
 
         auditService.log("CREATE_CLIENT", "CLIENT", saved.getId().toString(), "Registered client " + saved.getCompanyName());
-        return ApiResponse.ok("Client registered", toDto(saved, Map.of()));
+        FinanceService.ClientFinancialMetrics metrics = financeService.getClientFinancialDetails(saved.getId()).getMetrics();
+        return ApiResponse.ok("Client registered", toDto(saved, Map.of(), metrics));
     }
 
     @PutMapping("/{id}")
@@ -218,7 +267,8 @@ public class ClientController {
 
         Client saved = clientRepository.save(client);
         auditService.log("UPDATE_CLIENT", "CLIENT", id.toString(), "Updated client " + saved.getCompanyName());
-        return ApiResponse.ok("Client updated", toDto(saved, Map.of()));
+        FinanceService.ClientFinancialMetrics metrics = financeService.getClientFinancialDetails(saved.getId()).getMetrics();
+        return ApiResponse.ok("Client updated", toDto(saved, Map.of(), metrics));
     }
 
     @PostMapping("/{id}/contacts")
@@ -271,13 +321,14 @@ public class ClientController {
         }
     }
 
-    private ClientDto toDto(Client c, Map<UUID, Employee> empMap) {
+    private ClientDto toDto(Client c, Map<UUID, Employee> empMap, FinanceService.ClientFinancialMetrics metrics) {
         Employee mgr = null;
         if (c.getAccountManagerId() != null) {
             mgr = empMap.getOrDefault(c.getAccountManagerId(),
                     employeeRepository.findById(c.getAccountManagerId()).orElse(null));
         }
         List<ClientContact> contacts = contactRepository.findAllByClientIdOrderByPrimaryDescCreatedAtAsc(c.getId());
+        BigDecimal zero = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         return ClientDto.builder()
                 .id(c.getId())
                 .userId(c.getUserId())
@@ -285,7 +336,14 @@ public class ClientController {
                 .clientName(c.getClientName())
                 .clientWork(c.getClientWork())
                 .serviceType(c.getServiceType())
-                .agreedAmount(c.getAgreedAmount())
+                .agreedAmount(c.getAgreedAmount() != null ? c.getAgreedAmount().setScale(2, RoundingMode.HALF_UP) : null)
+                .amountReceived(metrics != null ? metrics.getAmountReceived() : zero)
+                .remainingBalance(metrics != null ? metrics.getRemainingBalance() : zero)
+                .totalProjectCost(metrics != null ? metrics.getTotalProjectCost() : zero)
+                .expectedProfit(metrics != null ? metrics.getExpectedProfit() : zero)
+                .realizedCashPosition(metrics != null ? metrics.getRealizedCashPosition() : zero)
+                .paymentCount(metrics != null ? metrics.getPaymentCount() : 0)
+                .expenseCount(metrics != null ? metrics.getExpenseCount() : 0)
                 .industry(c.getIndustry())
                 .email(c.getEmail())
                 .phone(c.getPhone())
@@ -309,6 +367,7 @@ public class ClientController {
         private String clientName;
         private String clientWork;
         private String serviceType;
+        @DecimalMin("0.00")
         private BigDecimal agreedAmount;
         private String industry;
         @NotBlank @Email
@@ -344,6 +403,13 @@ public class ClientController {
         private String clientWork;
         private String serviceType;
         private BigDecimal agreedAmount;
+        private BigDecimal amountReceived;
+        private BigDecimal remainingBalance;
+        private BigDecimal totalProjectCost;
+        private BigDecimal expectedProfit;
+        private BigDecimal realizedCashPosition;
+        private int paymentCount;
+        private int expenseCount;
         private String industry;
         private String email;
         private String phone;
@@ -358,4 +424,3 @@ public class ClientController {
         private Instant createdAt;
     }
 }
-

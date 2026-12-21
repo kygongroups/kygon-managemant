@@ -35,6 +35,8 @@ import com.kygon.project.ProjectService;
 import com.kygon.report.DailyWorkReport;
 import com.kygon.report.DailyWorkReportRepository;
 import com.kygon.security.SecurityUtils;
+import com.kygon.task.EmployeeTaskPayment;
+import com.kygon.task.EmployeeTaskPaymentRepository;
 import com.kygon.task.Task;
 import com.kygon.task.TaskAssigneeRepository;
 import com.kygon.task.TaskRepository;
@@ -51,6 +53,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.TextStyle;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -72,6 +75,7 @@ public class AnalyticsService {
     private final ProjectService projectService;
     private final TaskRepository taskRepository;
     private final TaskAssigneeRepository taskAssigneeRepository;
+    private final EmployeeTaskPaymentRepository employeeTaskPaymentRepository;
     private final ClientRepository clientRepository;
     private final LeadRepository leadRepository;
     private final InvoiceRepository invoiceRepository;
@@ -132,6 +136,40 @@ public class AnalyticsService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
 
+        BigDecimal totalClientPay = payments.stream()
+                .map(Payment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        BigDecimal totalProjectBudget = projects.stream()
+                .map(p -> p.getBudget() != null ? p.getBudget() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        BigDecimal totalExpenses = expenses.stream()
+                .map(Expense::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        BigDecimal totalRevenue = totalClientPay
+                .subtract(totalProjectBudget)
+                .subtract(totalExpenses)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        long revenueMonthCount = 0;
+        BigDecimal monthlyRevenueAvg = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        List<YearMonth> paymentMonths = payments.stream()
+                .filter(p -> p.getPaymentDate() != null)
+                .map(p -> YearMonth.from(p.getPaymentDate()))
+                .toList();
+        if (!paymentMonths.isEmpty()) {
+            YearMonth earliestMonth = paymentMonths.stream().min(YearMonth::compareTo).orElse(currentMonth);
+            YearMonth latestMonth = paymentMonths.stream().max(YearMonth::compareTo).orElse(currentMonth);
+            YearMonth endMonth = latestMonth.isAfter(currentMonth) ? latestMonth : currentMonth;
+            revenueMonthCount = Math.max(1L, ChronoUnit.MONTHS.between(earliestMonth, endMonth) + 1);
+            monthlyRevenueAvg = totalClientPay.divide(BigDecimal.valueOf(revenueMonthCount), 2, RoundingMode.HALF_UP);
+        }
+
         BigDecimal outstandingInvoices = invoices.stream()
                 .map(Invoice::getOutstandingAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
@@ -171,12 +209,19 @@ public class AnalyticsService {
                 Map.entry("totalEmployees", employees.size()),
                 Map.entry("activeEmployees", activeEmployees),
                 Map.entry("totalDepartments", departments.size()),
+                Map.entry("totalProjects", projects.size()),
                 Map.entry("activeProjects", activeProjects),
                 Map.entry("completedProjects", completedProjects),
                 Map.entry("pendingProjects", pendingProjects),
                 Map.entry("totalClients", clients.size()),
                 Map.entry("monthlyRevenue", monthlyRevenue),
+                Map.entry("monthlyRevenueAvg", monthlyRevenueAvg),
+                Map.entry("revenueMonthCount", revenueMonthCount),
                 Map.entry("monthlyExpenses", monthlyExpenses),
+                Map.entry("totalClientPay", totalClientPay),
+                Map.entry("totalProjectBudget", totalProjectBudget),
+                Map.entry("totalExpenses", totalExpenses),
+                Map.entry("totalRevenue", totalRevenue),
                 Map.entry("outstandingInvoices", outstandingInvoices),
                 Map.entry("taskCompletionRate", taskCompletionRate),
                 Map.entry("presentToday", todayAttendance.size()),
@@ -211,7 +256,7 @@ public class AnalyticsService {
         Set<UUID> teamIds = teamMembers.stream().map(Employee::getId).collect(Collectors.toSet());
 
         List<Task> tasks = taskRepository.findAll().stream()
-                .filter(t -> projectIds.contains(t.getProjectId()))
+                .filter(t -> t.getProjectId() != null && projectIds.contains(t.getProjectId()))
                 .toList();
 
         long pendingTasks = tasks.stream().filter(t -> !"COMPLETED".equals(t.getStatus())).count();
@@ -271,38 +316,100 @@ public class AnalyticsService {
 
         List<Task> myTasks = empId == null ? List.of() : taskRepository.findAll().stream()
                 .filter(t -> taskAssigneeRepository.existsByTaskIdAndEmployeeId(t.getId(), empId))
+                .sorted((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()))
                 .toList();
 
         long todaysTasks = myTasks.stream()
                 .filter(t -> today.equals(t.getDueDate()) && !"COMPLETED".equals(t.getStatus()))
                 .count();
-        long completedTasks = myTasks.stream().filter(t -> "COMPLETED".equals(t.getStatus())).count();
+        long completedTasks = myTasks.stream()
+                .filter(t -> "COMPLETED".equals(t.getStatus()) || Set.of("APPROVED", "PAYMENT_PENDING", "PAID").contains(t.getPaymentStatus()))
+                .count();
+        long assignedActiveTasks = myTasks.size() - completedTasks;
+        long submittedTasks = myTasks.stream()
+                .filter(t -> Set.of("SUBMITTED", "UNDER_REVIEW").contains(t.getPaymentStatus()))
+                .count();
         long overdueTasks = myTasks.stream()
                 .filter(t -> t.getDueDate() != null && t.getDueDate().isBefore(today) && !"COMPLETED".equals(t.getStatus()))
                 .count();
 
-        List<ProjectMember> memberships = empId == null ? List.of() : projectMemberRepository.findAllByEmployeeId(empId);
-        Attendance todayAtt = empId == null ? null : attendanceRepository.findByEmployeeIdAndWorkDate(empId, today).orElse(null);
-        boolean reportSubmittedToday = empId != null && workReportRepository
-                .findAllByEmployeeIdOrderByReportDateDescCreatedAtDesc(empId).stream()
-                .anyMatch(r -> today.equals(r.getReportDate()));
+        List<EmployeeTaskPayment> myPayments = empId == null
+                ? List.of()
+                : employeeTaskPaymentRepository.findAllByEmployeeIdOrderByApprovedAtDescCreatedAtDesc(empId);
 
+        BigDecimal totalTaskAmount = myTasks.stream()
+                .map(t -> t.getTaskAmount() != null ? t.getTaskAmount() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        BigDecimal approvedPayableAmount = myPayments.stream()
+                .filter(p -> Set.of("APPROVED", "PAYMENT_PENDING").contains(p.getStatus()))
+                .map(EmployeeTaskPayment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        BigDecimal paidAmount = myPayments.stream()
+                .filter(p -> "PAID".equals(p.getStatus()))
+                .map(EmployeeTaskPayment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        BigDecimal approvedTotalAmount = approvedPayableAmount.add(paidAmount).setScale(2, RoundingMode.HALF_UP);
         long unreadNotifications = notificationRepository.countByRecipientUserIdAndReadFalse(SecurityUtils.currentUserId());
+
+        Map<UUID, Task> taskMap = myTasks.stream().collect(Collectors.toMap(Task::getId, t -> t));
+        List<Map<String, Object>> taskItems = myTasks.stream().map(t -> {
+            Map<String, Object> item = new HashMap<>();
+            item.put("id", t.getId());
+            item.put("title", t.getTitle());
+            item.put("description", t.getDescription());
+            item.put("requirements", t.getRequirements());
+            item.put("dueDate", t.getDueDate());
+            item.put("status", t.getStatus());
+            item.put("priority", t.getPriority());
+            item.put("taskAmount", (t.getTaskAmount() != null ? t.getTaskAmount() : BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP));
+            item.put("paymentStatus", t.getPaymentStatus());
+            item.put("submissionNotes", t.getSubmissionNotes());
+            item.put("submittedAt", t.getSubmittedAt());
+            item.put("reviewComment", t.getReviewComment());
+            item.put("paidAt", t.getPaidAt());
+            item.put("overdue", t.getDueDate() != null && t.getDueDate().isBefore(today) && !"COMPLETED".equals(t.getStatus()));
+            return item;
+        }).toList();
+
+        List<Map<String, Object>> paymentItems = myPayments.stream().map(p -> {
+            Task t = taskMap.get(p.getTaskId());
+            Map<String, Object> item = new HashMap<>();
+            item.put("id", p.getId());
+            item.put("taskId", p.getTaskId());
+            item.put("taskTitle", t != null ? t.getTitle() : "Task");
+            item.put("amount", p.getAmount().setScale(2, RoundingMode.HALF_UP));
+            item.put("status", p.getStatus());
+            item.put("approvedAt", p.getApprovedAt());
+            item.put("paidAt", p.getPaidAt());
+            item.put("paymentMethod", p.getPaymentMethod());
+            item.put("paymentReference", p.getPaymentReference());
+            item.put("notes", p.getNotes());
+            return item;
+        }).toList();
 
         Map<String, Object> result = new HashMap<>();
         result.put("role", "EMPLOYEE");
-        result.put("metrics", Map.of(
-                "myTasks", myTasks.size(),
-                "todaysTasks", todaysTasks,
-                "completedTasks", completedTasks,
-                "overdueTasks", overdueTasks,
-                "currentProjects", memberships.size(),
-                "leaveBalance", emp != null ? emp.getLeaveBalance() : 0,
-                "checkedInToday", todayAtt != null && todayAtt.getCheckInAt() != null,
-                "checkedOutToday", todayAtt != null && todayAtt.getCheckOutAt() != null,
-                "dailyReportSubmittedToday", reportSubmittedToday,
-                "unreadNotifications", unreadNotifications
+        result.put("metrics", Map.ofEntries(
+                Map.entry("myTasks", myTasks.size()),
+                Map.entry("assignedActiveTasks", assignedActiveTasks),
+                Map.entry("todaysTasks", todaysTasks),
+                Map.entry("submittedTasks", submittedTasks),
+                Map.entry("completedTasks", completedTasks),
+                Map.entry("overdueTasks", overdueTasks),
+                Map.entry("totalTaskAmount", totalTaskAmount),
+                Map.entry("approvedPayableAmount", approvedPayableAmount),
+                Map.entry("paidAmount", paidAmount),
+                Map.entry("approvedTotalAmount", approvedTotalAmount),
+                Map.entry("unreadNotifications", unreadNotifications)
         ));
+        result.put("assignedTasks", taskItems);
+        result.put("approvedPayments", paymentItems);
         result.put("charts", Map.of(
                 "taskStatus", countByKey(myTasks.stream().map(Task::getStatus).toList())
         ));
@@ -388,7 +495,7 @@ public class AnalyticsService {
                 .toList();
         Set<UUID> projectIds = projects.stream().map(Project::getId).collect(Collectors.toSet());
         List<Task> tasks = taskRepository.findAll().stream()
-                .filter(t -> projectIds.contains(t.getProjectId()))
+                .filter(t -> t.getProjectId() != null && projectIds.contains(t.getProjectId()))
                 .toList();
 
         List<Payment> payments = paymentRepository.findAll().stream()

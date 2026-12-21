@@ -29,6 +29,12 @@ public class FinanceController {
         return ApiResponse.ok(financeService.summary());
     }
 
+    @GetMapping("/clients-summary")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<List<FinanceService.ClientFinancialOverviewRow>> clientPortfolioSummary() {
+        return ApiResponse.ok(financeService.getClientPortfolioOverview());
+    }
+
     @GetMapping("/invoices")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','CLIENT')")
     public ApiResponse<List<FinanceService.InvoiceDto>> listInvoices(
@@ -72,9 +78,10 @@ public class FinanceController {
     @GetMapping("/expenses")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER')")
     public ApiResponse<List<FinanceService.ExpenseDto>> listExpenses(
+            @RequestParam(required = false) UUID clientId,
             @RequestParam(required = false) UUID projectId,
             @RequestParam(required = false) UUID departmentId) {
-        return ApiResponse.ok(financeService.listExpenses(projectId, departmentId));
+        return ApiResponse.ok(financeService.listExpenses(clientId, projectId, departmentId));
     }
 
     @PostMapping("/expenses")

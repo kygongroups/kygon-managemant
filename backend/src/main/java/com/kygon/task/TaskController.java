@@ -37,10 +37,22 @@ public class TaskController {
             @RequestParam(required = false) UUID projectId,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String priority,
+            @RequestParam(required = false) String paymentStatus,
             @RequestParam(required = false) UUID assigneeId,
             @RequestParam(required = false) Boolean overdueOnly,
             @RequestParam(required = false) String search) {
-        return ApiResponse.ok(taskService.list(projectId, status, priority, assigneeId, overdueOnly, search));
+        return ApiResponse.ok(taskService.list(projectId, status, priority, paymentStatus, assigneeId, overdueOnly, search));
+    }
+
+    @GetMapping("/owner/payments")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<TaskService.OwnerTaskPaymentsOverviewDto> ownerPaymentsOverview() {
+        return ApiResponse.ok(taskService.getOwnerPaymentsOverview());
+    }
+
+    @GetMapping("/my-payments")
+    public ApiResponse<TaskService.EmployeeMyPaymentsDto> myPayments() {
+        return ApiResponse.ok(taskService.getMyPayments());
     }
 
     @GetMapping("/{id}")
@@ -64,6 +76,26 @@ public class TaskController {
     @PatchMapping("/{id}/status")
     public ApiResponse<TaskService.TaskDto> updateStatus(@PathVariable UUID id, @RequestParam String status) {
         return ApiResponse.ok("Task status updated", taskService.updateStatus(id, status));
+    }
+
+    @PostMapping("/{id}/submit")
+    public ApiResponse<TaskService.TaskDto> submitWork(@PathVariable UUID id,
+                                                       @RequestBody(required = false) TaskService.SubmitTaskRequest request) {
+        return ApiResponse.ok("Task submitted for review", taskService.submitWork(id, request));
+    }
+
+    @PostMapping("/{id}/review")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<TaskService.TaskDto> reviewSubmission(@PathVariable UUID id,
+                                                             @Valid @RequestBody TaskService.ReviewTaskRequest request) {
+        return ApiResponse.ok("Task review saved", taskService.reviewSubmission(id, request));
+    }
+
+    @PatchMapping("/{id}/payment-status")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<TaskService.TaskDto> updatePaymentStatus(@PathVariable UUID id,
+                                                                @Valid @RequestBody TaskService.PaymentStatusRequest request) {
+        return ApiResponse.ok("Payment status updated", taskService.updatePaymentStatus(id, request));
     }
 
     @PostMapping("/{id}/comments")
@@ -100,4 +132,3 @@ public class TaskController {
         private String content;
     }
 }
-

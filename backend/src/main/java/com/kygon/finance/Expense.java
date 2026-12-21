@@ -36,6 +36,9 @@ public class Expense {
     @Column(name = "expense_date", nullable = false)
     private LocalDate expenseDate;
 
+    @Column(name = "client_id")
+    private UUID clientId;
+
     @Column(name = "project_id")
     private UUID projectId;
 

@@ -22,6 +22,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/projects")
+@PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','CLIENT')")
 @RequiredArgsConstructor
 public class ProjectController {
 

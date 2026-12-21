@@ -4,9 +4,9 @@ import {
   Users,
   Building2,
   FolderKanban,
-  Briefcase,
   IndianRupee,
-  TrendingDown,
+  TrendingUp,
+  Wallet,
   Receipt,
   CheckCircle2,
   CalendarCheck,
@@ -45,7 +45,10 @@ export const AdminDashboardPage: React.FC<{ data: Record<string, any> }> = ({ da
         title="Executive Command Center"
         subtitle="Company-wide real-time metrics across workforce, delivery, CRM, and finance."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Link to="/task-payments">
+              <Button variant="secondary" size="sm">Task Payments</Button>
+            </Link>
             <Link to="/reports">
               <Button variant="secondary" size="sm">View Reports</Button>
             </Link>
@@ -57,7 +60,7 @@ export const AdminDashboardPage: React.FC<{ data: Record<string, any> }> = ({ da
       />
 
       {/* Primary KPI Strip */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <StatCard
           label="Employees"
           value={m.totalEmployees ?? 0}
@@ -66,30 +69,44 @@ export const AdminDashboardPage: React.FC<{ data: Record<string, any> }> = ({ da
           accent="red"
         />
         <StatCard
-          label="Projects"
-          value={m.activeProjects ?? 0}
-          subtext={`${m.completedProjects ?? 0} completed · ${m.pendingProjects ?? 0} pending`}
+          label="Total Projects"
+          value={m.totalProjects ?? 0}
+          subtext={`${m.activeProjects ?? 0} active · ${m.completedProjects ?? 0} completed · ${m.pendingProjects ?? 0} pending`}
           icon={<FolderKanban className="h-5 w-5" />}
           accent="neutral"
         />
         <StatCard
-          label="Monthly Revenue"
-          value={formatCurrency(m.monthlyRevenue ?? 0)}
-          subtext={`Expenses: ${formatCurrency(m.monthlyExpenses ?? 0)}`}
-          icon={<IndianRupee className="h-5 w-5" />}
+          label="Monthly Revenue Avg"
+          value={formatCurrency(m.monthlyRevenueAvg ?? 0)}
+          subtext={`Over ${m.revenueMonthCount ?? 0} mo · This mo: ${formatCurrency(m.monthlyRevenue ?? 0)}`}
+          icon={<TrendingUp className="h-5 w-5" />}
           accent="green"
         />
         <StatCard
-          label="Outstanding Invoices"
-          value={formatCurrency(m.outstandingInvoices ?? 0)}
-          subtext={`${m.totalClients ?? 0} active clients`}
-          icon={<Receipt className="h-5 w-5" />}
-          accent="orange"
+          label="Total Revenue"
+          value={formatCurrency(m.totalRevenue ?? 0)}
+          subtext={`After Budgets (${formatCurrency(m.totalProjectBudget ?? 0)}) & Expenses (${formatCurrency(m.totalExpenses ?? 0)})`}
+          icon={<IndianRupee className="h-5 w-5" />}
+          accent={Number(m.totalRevenue ?? 0) >= 0 ? 'green' : 'red'}
+        />
+        <StatCard
+          label="Total Client Pay"
+          value={formatCurrency(m.totalClientPay ?? 0)}
+          subtext={`Paid across ${m.totalClients ?? 0} active clients`}
+          icon={<Wallet className="h-5 w-5" />}
+          accent="green"
         />
       </div>
 
       {/* Secondary KPI Strip */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label="Outstanding Invoices"
+          value={formatCurrency(m.outstandingInvoices ?? 0)}
+          subtext={`This mo expenses: ${formatCurrency(m.monthlyExpenses ?? 0)}`}
+          icon={<Receipt className="h-5 w-5" />}
+          accent="orange"
+        />
         <StatCard
           label="Task Completion Rate"
           value={`${m.taskCompletionRate ?? 0}%`}

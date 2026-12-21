@@ -31,7 +31,7 @@ public class EmployeeController {
     private final EmployeeService employeeService;
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER')")
     public ApiResponse<PageResponse<EmployeeService.EmployeeDto>> list(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) UUID departmentId,
@@ -44,7 +44,7 @@ public class EmployeeController {
     }
 
     @GetMapping("/all")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER')")
     public ApiResponse<List<EmployeeService.EmployeeSummaryDto>> listAllCompact() {
         return ApiResponse.ok(employeeService.listAllCompact());
     }

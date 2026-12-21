@@ -169,6 +169,13 @@ export interface Client {
   clientWork?: string;
   serviceType?: string;
   agreedAmount?: number;
+  amountReceived?: number;
+  remainingBalance?: number;
+  totalProjectCost?: number;
+  expectedProfit?: number;
+  realizedCashPosition?: number;
+  paymentCount?: number;
+  expenseCount?: number;
   industry?: string;
   email: string;
   phone?: string;
@@ -295,21 +302,47 @@ export interface ProjectDetail {
   }>;
 }
 
-export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'UNDER_REVIEW' | 'COMPLETED' | 'BLOCKED';
+export type TaskStatus =
+  | 'TODO'
+  | 'ASSIGNED'
+  | 'IN_PROGRESS'
+  | 'UNDER_REVIEW'
+  | 'REVISION_REQUIRED'
+  | 'COMPLETED'
+  | 'BLOCKED';
 export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+export type TaskPaymentStatus =
+  | 'NOT_SUBMITTED'
+  | 'SUBMITTED'
+  | 'UNDER_REVIEW'
+  | 'REVISION_REQUIRED'
+  | 'APPROVED'
+  | 'PAYMENT_PENDING'
+  | 'PAID';
 
 export interface Task {
   id: string;
-  projectId: string;
+  projectId?: string;
   projectCode?: string;
   projectName?: string;
   title: string;
   description?: string;
+  requirements?: string;
   status: TaskStatus;
   priority: TaskPriority;
   dueDate?: string;
   overdue: boolean;
   estimatedHours?: number;
+  taskAmount?: number;
+  paymentStatus?: TaskPaymentStatus;
+  submissionNotes?: string;
+  submittedAt?: string;
+  reviewedAt?: string;
+  reviewComment?: string;
+  approvedPaymentAt?: string;
+  paidAt?: string;
+  paymentReference?: string;
+  attachmentCount?: number;
   assignees: Array<{
     employeeId: string;
     employeeCode?: string;
@@ -317,6 +350,61 @@ export interface Task {
   }>;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface EmployeeTaskPayment {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  taskDueDate?: string;
+  employeeId: string;
+  employeeCode?: string;
+  employeeName: string;
+  amount: number;
+  status: string;
+  approvedAt: string;
+  paidAt?: string;
+  paymentMethod?: string;
+  paymentReference?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface EmployeeTaskSummary {
+  employeeId: string;
+  employeeCode?: string;
+  fullName: string;
+  email: string;
+  employmentStatus: string;
+  assignedTaskCount: number;
+  pendingReviewCount: number;
+  completedTaskCount: number;
+  approvedPendingAmount: number;
+  paidAmount: number;
+  tasks: Task[];
+  payments: EmployeeTaskPayment[];
+}
+
+export interface OwnerTaskPaymentsOverview {
+  payableTasksCount: number;
+  totalAssignedValue: number;
+  pendingReviewCount: number;
+  pendingReviewValue: number;
+  approvedPayableValue: number;
+  totalPaidValue: number;
+  tasks: Task[];
+  payments: EmployeeTaskPayment[];
+  employeeSummaries: EmployeeTaskSummary[];
+}
+
+export interface EmployeeMyPayments {
+  employeeId: string;
+  employeeCode?: string;
+  fullName: string;
+  totalAssignedAmount: number;
+  totalApprovedPayable: number;
+  totalPaid: number;
+  payments: EmployeeTaskPayment[];
 }
 
 export interface TaskDetail {
@@ -378,8 +466,9 @@ export interface InvoiceItem {
 
 export interface Payment {
   id: string;
-  invoiceId: string;
+  invoiceId?: string;
   invoiceNumber?: string;
+  clientId?: string;
   clientName?: string;
   receiptNumber: string;
   amount: number;
@@ -402,6 +491,8 @@ export interface Expense {
   category: string;
   amount: number;
   expenseDate: string;
+  clientId?: string;
+  clientName?: string;
   projectId?: string;
   projectName?: string;
   departmentId?: string;
@@ -417,8 +508,48 @@ export interface FinanceSummary {
   totalOutstanding: number;
   totalExpenses: number;
   netCashFlow: number;
+  totalAgreedAmount: number;
+  totalRemainingBalance: number;
+  totalExpectedProfit: number;
   invoiceCount: number;
   overdueCount: number;
+}
+
+export interface ClientFinancialMetrics {
+  agreedAmount: number;
+  amountReceived: number;
+  remainingBalance: number;
+  totalProjectCost: number;
+  expectedProfit: number;
+  realizedCashPosition: number;
+  paymentCount: number;
+  expenseCount: number;
+}
+
+export interface ClientFinancialDetail {
+  clientId: string;
+  companyName: string;
+  clientName?: string;
+  serviceType?: string;
+  metrics: ClientFinancialMetrics;
+  payments: Payment[];
+  expenses: Expense[];
+}
+
+export interface ClientFinancialOverviewRow {
+  clientId: string;
+  companyName: string;
+  clientName?: string;
+  serviceType?: string;
+  status: string;
+  agreedAmount: number;
+  amountReceived: number;
+  remainingBalance: number;
+  totalProjectCost: number;
+  expectedProfit: number;
+  realizedCashPosition: number;
+  paymentCount: number;
+  expenseCount: number;
 }
 
 export interface AttendanceRecord {

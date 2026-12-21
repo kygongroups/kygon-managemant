@@ -129,6 +129,10 @@ public class EmployeeService {
         Employee emp = employeeRepository.findById(id)
                 .filter(e -> e.getDeletedAt() == null)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+        if (!SecurityUtils.isSuperAdmin() && !SecurityUtils.isManager()
+                && !SecurityUtils.currentUserId().equals(emp.getUserId())) {
+            throw new AccessDeniedException("Employees can only view their own profile");
+        }
         return enrichSingle(emp);
     }
 
@@ -302,6 +306,10 @@ public class EmployeeService {
         Employee emp = employeeRepository.findById(id)
                 .filter(e -> e.getDeletedAt() == null)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+        if (!SecurityUtils.isSuperAdmin() && !SecurityUtils.isManager()
+                && !SecurityUtils.currentUserId().equals(emp.getUserId())) {
+            throw new AccessDeniedException("Employees can only access their own profile photo");
+        }
         if (emp.getProfilePhotoUrl() == null || emp.getProfilePhotoUrl().isBlank()) {
             throw new ResourceNotFoundException("Profile photo not found");
         }

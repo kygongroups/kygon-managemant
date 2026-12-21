@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Plus,
@@ -12,6 +13,12 @@ import {
   MapPin,
   Layers,
   Eye,
+  IndianRupee,
+  TrendingDown,
+  TrendingUp,
+  Wallet,
+  CreditCard,
+  Receipt,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -28,9 +35,14 @@ import {
   Modal,
   PageHeader,
   Select,
+  StatCard,
   Textarea,
 } from '@/components/ui';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import {
+  RecordClientExpenseModal,
+  RecordClientPaymentModal,
+} from '@/modules/clients/ClientFinancialModals';
 import { formatCurrency, getErrorMessage } from '@/utils/format';
 import type { Client } from '@/types';
 
@@ -52,12 +64,15 @@ export const ClientsPage: React.FC = () => {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const isClient = hasRole('CLIENT');
+  const isAdmin = hasRole('SUPER_ADMIN');
   const canManage = hasRole('SUPER_ADMIN', 'MANAGER');
 
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Client | null>(null);
   const [viewing, setViewing] = useState<Client | null>(null);
+  const [paymentTarget, setPaymentTarget] = useState<Client | null>(null);
+  const [expenseTarget, setExpenseTarget] = useState<Client | null>(null);
   const [contactModalClient, setContactModalClient] = useState<Client | null>(null);
   const [contactForm, setContactForm] = useState({ name: '', role: '', email: '', phone: '', primary: false });
 
@@ -114,6 +129,8 @@ export const ClientsPage: React.FC = () => {
       setModalOpen(false);
       setEditing(null);
       queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['finance-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['finance-clients-summary'] });
     },
     onError: (err) => showToast(getErrorMessage(err), 'error'),
   });
@@ -169,14 +186,26 @@ export const ClientsPage: React.FC = () => {
     setModalOpen(true);
   };
 
+  const totals = clients.reduce(
+    (acc, c) => ({
+      agreed: acc.agreed + Number(c.agreedAmount ?? 0),
+      received: acc.received + Number(c.amountReceived ?? 0),
+      balance: acc.balance + Number(c.remainingBalance ?? 0),
+      cost: acc.cost + Number(c.totalProjectCost ?? 0),
+      profit: acc.profit + Number(c.expectedProfit ?? 0),
+      cash: acc.cash + Number(c.realizedCashPosition ?? 0),
+    }),
+    { agreed: 0, received: 0, balance: 0, cost: 0, profit: 0, cash: 0 }
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title={isClient ? 'Company Profile & Requirements' : 'Clients'}
+        title={isClient ? 'Company Profile & Financials' : 'Clients & Project Financials'}
         subtitle={
           isClient
-            ? 'View your account manager details, contacts, and submit project requirements.'
-            : 'Manage client details, mobile numbers, work type, service package, and agreed amounts.'
+            ? 'View your account details, project payments, expenses, and requirements.'
+            : 'Track client agreements, payments received, pending balances, project expenses, and profit.'
         }
         actions={
           canManage && (
@@ -186,6 +215,50 @@ export const ClientsPage: React.FC = () => {
           )
         }
       />
+
+      {clients.length > 0 && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <StatCard
+            label="Agreed Amount"
+            value={formatCurrency(totals.agreed)}
+            subtext={`${clients.length} client${clients.length === 1 ? '' : 's'}`}
+            icon={<IndianRupee className="h-5 w-5" />}
+            accent="neutral"
+          />
+          <StatCard
+            label="Amount Received"
+            value={formatCurrency(totals.received)}
+            icon={<CreditCard className="h-5 w-5" />}
+            accent="green"
+          />
+          <StatCard
+            label="Remaining Balance"
+            value={formatCurrency(totals.balance)}
+            icon={<Receipt className="h-5 w-5" />}
+            accent={totals.balance > 0 ? 'orange' : 'green'}
+          />
+          <StatCard
+            label="Total Project Cost"
+            value={formatCurrency(totals.cost)}
+            icon={<TrendingDown className="h-5 w-5" />}
+            accent="red"
+          />
+          <StatCard
+            label="Expected Profit"
+            value={formatCurrency(totals.profit)}
+            subtext="Agreed − Project Cost"
+            icon={<TrendingUp className="h-5 w-5" />}
+            accent={totals.profit >= 0 ? 'green' : 'red'}
+          />
+          <StatCard
+            label="Realized Cash"
+            value={formatCurrency(totals.cash)}
+            subtext="Received − Project Cost"
+            icon={<Wallet className="h-5 w-5" />}
+            accent={totals.cash >= 0 ? 'green' : 'red'}
+          />
+        </div>
+      )}
 
       {!isClient && (
         <Card className="p-4">
@@ -224,72 +297,120 @@ export const ClientsPage: React.FC = () => {
               <thead className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-xs font-semibold uppercase text-[#6B7280] dark:border-[#2E3038] dark:bg-[#16171B]">
                 <tr>
                   <th className="px-4 py-3">Client</th>
-                  <th className="px-4 py-3">Mobile & Work</th>
-                  <th className="px-4 py-3">Service</th>
-                  <th className="px-4 py-3">Amount</th>
-                  <th className="px-4 py-3">Manager</th>
+                  <th className="px-4 py-3">Service & Mobile</th>
+                  <th className="px-4 py-3 text-right">Agreed</th>
+                  <th className="px-4 py-3 text-right">Received</th>
+                  <th className="px-4 py-3 text-right">Balance</th>
+                  <th className="px-4 py-3 text-right">Cost</th>
+                  <th className="px-4 py-3 text-right">Exp. Profit</th>
+                  <th className="px-4 py-3 text-right">Cash Pos.</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB] dark:divide-[#2E3038]">
-                {clients.map((c) => (
-                  <tr key={c.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#23252C]">
-                    <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => setViewing(c)}
-                        className="block text-left font-semibold text-[#252525] hover:text-[#DC2626] dark:text-white"
-                      >
-                        {c.companyName}
-                      </button>
-                      <span className="text-xs text-[#6B7280]">
-                        {c.clientName || c.email}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      <p className="font-medium text-[#252525] dark:text-gray-200">{c.phone || '—'}</p>
-                      <p className="text-[#6B7280]">{c.clientWork || c.industry || '—'}</p>
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      {c.serviceType ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-[#FEE2E2]/70 px-2 py-0.5 font-semibold text-[#DC2626]">
-                          {c.serviceType}
+                {clients.map((c) => {
+                  const agreed = Number(c.agreedAmount ?? 0);
+                  const received = Number(c.amountReceived ?? 0);
+                  const balance = Number(c.remainingBalance ?? 0);
+                  const cost = Number(c.totalProjectCost ?? 0);
+                  const profit = Number(c.expectedProfit ?? 0);
+                  const cash = Number(c.realizedCashPosition ?? 0);
+
+                  return (
+                    <tr key={c.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#23252C]">
+                      <td className="px-4 py-3">
+                        <Link
+                          to={`/clients/${c.id}`}
+                          className="block font-semibold text-[#252525] hover:text-[#DC2626] dark:text-white"
+                        >
+                          {c.companyName}
+                        </Link>
+                        <span className="text-xs text-[#6B7280]">
+                          {c.clientName || c.email}
                         </span>
-                      ) : (
-                        <span className="text-[#6B7280]">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-xs font-semibold text-[#252525] dark:text-white whitespace-nowrap">
-                      {c.agreedAmount !== undefined && c.agreedAmount !== null
-                        ? formatCurrency(c.agreedAmount)
-                        : '—'}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-[#6B7280]">
-                      {c.accountManagerName || 'Unassigned'}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge value={c.status} />
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex gap-1.5">
-                        <Button variant="ghost" size="sm" title="View details" onClick={() => setViewing(c)}>
-                          <Eye className="h-4 w-4" />
-                        </Button>
-                        <Button variant="secondary" size="sm" onClick={() => openEdit(c)}>
-                          {isClient ? 'Update' : 'Edit'}
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        {c.serviceType ? (
+                          <span className="inline-flex items-center rounded-md bg-[#FEE2E2]/70 px-2 py-0.5 font-semibold text-[#DC2626]">
+                            {c.serviceType}
+                          </span>
+                        ) : (
+                          <span className="text-[#6B7280]">—</span>
+                        )}
+                        <p className="mt-1 text-[#6B7280]">{c.phone || '—'}</p>
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs font-semibold text-[#252525] dark:text-white whitespace-nowrap">
+                        {c.agreedAmount !== undefined && c.agreedAmount !== null ? formatCurrency(agreed) : '—'}
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs font-semibold text-emerald-600 whitespace-nowrap">
+                        {formatCurrency(received)}
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs font-semibold text-amber-600 whitespace-nowrap">
+                        {formatCurrency(balance)}
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs font-semibold text-[#DC2626] whitespace-nowrap">
+                        {formatCurrency(cost)}
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-right text-xs font-bold whitespace-nowrap ${
+                          profit >= 0 ? 'text-emerald-600' : 'text-[#991B1B]'
+                        }`}
+                      >
+                        {formatCurrency(profit)}
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-right text-xs font-bold whitespace-nowrap ${
+                          cash >= 0 ? 'text-emerald-600' : 'text-[#991B1B]'
+                        }`}
+                      >
+                        {formatCurrency(cash)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge value={c.status} />
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <Link to={`/clients/${c.id}`}>
+                            <Button variant="ghost" size="sm" title="Full client details & financial ledger">
+                              <Eye className="h-4 w-4" />
+                            </Button>
+                          </Link>
+                          {isAdmin && (
+                            <>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                title="Record client payment"
+                                onClick={() => setPaymentTarget(c)}
+                              >
+                                + Pay
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                title="Add project expense"
+                                onClick={() => setExpenseTarget(c)}
+                              >
+                                + Cost
+                              </Button>
+                            </>
+                          )}
+                          <Button variant="secondary" size="sm" onClick={() => openEdit(c)}>
+                            {isClient ? 'Update' : 'Edit'}
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </Card>
       )}
 
-      {/* Client Details Modal */}
+      {/* Quick View Modal */}
       <Modal
         open={Boolean(viewing)}
         onClose={() => setViewing(null)}
@@ -306,11 +427,36 @@ export const ClientsPage: React.FC = () => {
                 </span>
                 <StatusBadge value={viewing.status} />
               </div>
-              {viewing.agreedAmount !== undefined && viewing.agreedAmount !== null && (
-                <span className="text-sm font-bold text-[#252525] dark:text-white">
-                  Agreed: {formatCurrency(viewing.agreedAmount)}
-                </span>
-              )}
+              <Link to={`/clients/${viewing.id}`} className="text-xs font-semibold text-[#DC2626] hover:underline">
+                Open Full Financial Ledger →
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 text-xs">
+              <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
+                <p className="text-[#6B7280]">Agreed Amount</p>
+                <p className="mt-0.5 text-sm font-bold">{formatCurrency(viewing.agreedAmount ?? 0)}</p>
+              </div>
+              <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
+                <p className="text-[#6B7280]">Amount Received</p>
+                <p className="mt-0.5 text-sm font-bold text-emerald-600">{formatCurrency(viewing.amountReceived ?? 0)}</p>
+              </div>
+              <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
+                <p className="text-[#6B7280]">Remaining Balance</p>
+                <p className="mt-0.5 text-sm font-bold text-amber-600">{formatCurrency(viewing.remainingBalance ?? 0)}</p>
+              </div>
+              <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
+                <p className="text-[#6B7280]">Total Project Cost</p>
+                <p className="mt-0.5 text-sm font-bold text-[#DC2626]">{formatCurrency(viewing.totalProjectCost ?? 0)}</p>
+              </div>
+              <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
+                <p className="text-[#6B7280]">Expected Profit</p>
+                <p className="mt-0.5 text-sm font-bold">{formatCurrency(viewing.expectedProfit ?? 0)}</p>
+              </div>
+              <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
+                <p className="text-[#6B7280]">Realized Cash</p>
+                <p className="mt-0.5 text-sm font-bold">{formatCurrency(viewing.realizedCashPosition ?? 0)}</p>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
@@ -332,40 +478,7 @@ export const ClientsPage: React.FC = () => {
               <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
                 <MapPin className="h-3.5 w-3.5 text-[#6B7280] shrink-0" /> {viewing.address || '—'}
               </p>
-              <p className="text-[#6B7280] sm:col-span-2">
-                Account Mgr:{' '}
-                <span className="font-semibold text-[#252525] dark:text-white">
-                  {viewing.accountManagerName || 'Unassigned'}
-                </span>
-              </p>
             </div>
-
-            <div className="rounded-lg bg-[#F9FAFB] p-3 text-xs dark:bg-[#16171B]">
-              <p className="font-semibold text-[#6B7280] uppercase tracking-wider text-[10px]">
-                Project Requirements / Notes
-              </p>
-              <p className="mt-1 text-[#252525] dark:text-gray-200 whitespace-pre-line">
-                {viewing.requirements || 'No project requirements specified yet.'}
-              </p>
-            </div>
-
-            {viewing.contacts.length > 0 && (
-              <div className="border-t border-[#E5E7EB] pt-3 dark:border-[#2E3038]">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] mb-1.5">
-                  Contacts
-                </p>
-                <div className="space-y-1">
-                  {viewing.contacts.map((ct) => (
-                    <div key={ct.id} className="flex justify-between text-xs">
-                      <span className="font-medium text-[#252525] dark:text-gray-200">
-                        {ct.name} {ct.role ? `(${ct.role})` : ''}
-                      </span>
-                      <span className="text-[#6B7280]">{ct.email || ct.phone}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
 
             <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E7EB] dark:border-[#2E3038]">
               <Button
@@ -642,6 +755,16 @@ export const ClientsPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      {/* Quick Client Payment & Project Expense Modals */}
+      <RecordClientPaymentModal
+        client={paymentTarget}
+        onClose={() => setPaymentTarget(null)}
+      />
+      <RecordClientExpenseModal
+        client={expenseTarget}
+        onClose={() => setExpenseTarget(null)}
+      />
     </div>
   );
 };

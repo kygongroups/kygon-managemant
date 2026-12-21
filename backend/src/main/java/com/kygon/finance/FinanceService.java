@@ -27,6 +27,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -173,6 +174,7 @@ public class FinanceService {
         String receiptNo = generateNextReceiptNumber();
         Payment payment = new Payment();
         payment.setInvoiceId(invoiceId);
+        payment.setClientId(inv.getClientId());
         payment.setReceiptNumber(receiptNo);
         payment.setAmount(paymentAmt);
         payment.setPaymentDate(request.getPaymentDate() != null ? request.getPaymentDate() : LocalDate.now());
@@ -202,78 +204,164 @@ public class FinanceService {
         return savedPayment;
     }
 
-    @Transactional(readOnly = true)
-    public List<PaymentDto> listPayments() {
-        List<Invoice> accessibleInvoices;
-        if (SecurityUtils.isClient()) {
-            Client self = clientRepository.findByUserIdAndDeletedAtIsNull(SecurityUtils.currentUserId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Client profile not found"));
-            accessibleInvoices = invoiceRepository.findAllByClientIdOrderByInvoiceDateDescCreatedAtDesc(self.getId());
-        } else if (SecurityUtils.isSuperAdmin()) {
-            accessibleInvoices = invoiceRepository.findAll();
-        } else {
-            throw new AccessDeniedException("Forbidden");
+    @Transactional
+    public PaymentDto recordClientPayment(UUID clientId, @Valid ClientPaymentRequest request) {
+        Client client = clientRepository.findById(clientId)
+                .filter(c -> c.getDeletedAt() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
+
+        BigDecimal paymentAmt = request.getAmount().setScale(4, RoundingMode.HALF_UP);
+        if (paymentAmt.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("Payment amount must be greater than zero");
         }
 
-        Map<UUID, Invoice> invoiceMap = accessibleInvoices.stream().collect(Collectors.toMap(Invoice::getId, i -> i));
+        String invoiceNumber = null;
+        if (request.getInvoiceId() != null) {
+            Invoice inv = invoiceRepository.findById(request.getInvoiceId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
+            if (!inv.getClientId().equals(clientId)) {
+                throw new BusinessException("Invoice does not belong to this client");
+            }
+            if (paymentAmt.compareTo(inv.getOutstandingAmount()) > 0) {
+                throw new BusinessException("Payment exceeds invoice outstanding balance of " + inv.getOutstandingAmount().setScale(2, RoundingMode.HALF_UP));
+            }
+            BigDecimal newPaid = inv.getPaidAmount().add(paymentAmt).setScale(4, RoundingMode.HALF_UP);
+            BigDecimal newOutstanding = inv.getTotalAmount().subtract(newPaid).max(BigDecimal.ZERO).setScale(4, RoundingMode.HALF_UP);
+            inv.setPaidAmount(newPaid);
+            inv.setOutstandingAmount(newOutstanding);
+            inv.setPaymentStatus(computeStatus(inv.getTotalAmount(), newPaid, inv.getDueDate()));
+            invoiceRepository.save(inv);
+            invoiceNumber = inv.getInvoiceNumber();
+        }
+
+        String receiptNo = generateNextReceiptNumber();
+        Payment payment = new Payment();
+        payment.setClientId(clientId);
+        payment.setInvoiceId(request.getInvoiceId());
+        payment.setReceiptNumber(receiptNo);
+        payment.setAmount(paymentAmt);
+        payment.setPaymentDate(request.getPaymentDate() != null ? request.getPaymentDate() : LocalDate.now());
+        payment.setPaymentMethod(request.getPaymentMethod() != null && !request.getPaymentMethod().isBlank()
+                ? request.getPaymentMethod().trim().toUpperCase()
+                : "BANK_TRANSFER");
+        payment.setReferenceNumber(request.getReferenceNumber() != null ? request.getReferenceNumber().trim() : null);
+        payment.setNotes(request.getNotes() != null ? request.getNotes().trim() : null);
+        payment.setRecordedById(SecurityUtils.currentUserId());
+        payment.setCreatedAt(Instant.now());
+        Payment saved = paymentRepository.save(payment);
+
+        auditService.log("RECORD_CLIENT_PAYMENT", "PAYMENT", saved.getId().toString(),
+                "Recorded payment " + receiptNo + " of " + paymentAmt.setScale(2, RoundingMode.HALF_UP) + " for client " + client.getCompanyName());
+
+        if (client.getUserId() != null) {
+            notificationService.send(client.getUserId(), "PAYMENT_RECEIVED",
+                    "Payment Receipt " + receiptNo,
+                    "Payment of " + paymentAmt.setScale(2, RoundingMode.HALF_UP) + " recorded for " + client.getCompanyName() + ".",
+                    "/finance");
+        }
+
+        return PaymentDto.builder()
+                .id(saved.getId())
+                .invoiceId(saved.getInvoiceId())
+                .invoiceNumber(invoiceNumber)
+                .clientId(client.getId())
+                .clientName(client.getCompanyName())
+                .receiptNumber(saved.getReceiptNumber())
+                .amount(saved.getAmount().setScale(2, RoundingMode.HALF_UP))
+                .paymentDate(saved.getPaymentDate())
+                .paymentMethod(saved.getPaymentMethod())
+                .referenceNumber(saved.getReferenceNumber())
+                .notes(saved.getNotes())
+                .createdAt(saved.getCreatedAt())
+                .build();
+    }
+
+    @Transactional
+    public void deleteClientPayment(UUID clientId, UUID paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+        UUID resolvedClientId = resolvePaymentClientId(payment, null);
+        if (!clientId.equals(resolvedClientId)) {
+            throw new BusinessException("Payment does not belong to this client");
+        }
+
+        if (payment.getInvoiceId() != null) {
+            invoiceRepository.findById(payment.getInvoiceId()).ifPresent(inv -> {
+                BigDecimal newPaid = inv.getPaidAmount().subtract(payment.getAmount()).max(BigDecimal.ZERO).setScale(4, RoundingMode.HALF_UP);
+                BigDecimal newOutstanding = inv.getTotalAmount().subtract(newPaid).max(BigDecimal.ZERO).setScale(4, RoundingMode.HALF_UP);
+                inv.setPaidAmount(newPaid);
+                inv.setOutstandingAmount(newOutstanding);
+                inv.setPaymentStatus(computeStatus(inv.getTotalAmount(), newPaid, inv.getDueDate()));
+                invoiceRepository.save(inv);
+            });
+        }
+
+        paymentRepository.delete(payment);
+        auditService.log("DELETE_CLIENT_PAYMENT", "PAYMENT", paymentId.toString(),
+                "Deleted payment " + payment.getReceiptNumber() + " for client " + clientId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PaymentDto> listPayments() {
+        Map<UUID, Invoice> allInvoices = invoiceRepository.findAll().stream()
+                .collect(Collectors.toMap(Invoice::getId, i -> i));
         Map<UUID, String> clientNames = clientRepository.findAll().stream()
                 .collect(Collectors.toMap(Client::getId, Client::getCompanyName));
 
+        UUID selfClientId = null;
+        if (SecurityUtils.isClient()) {
+            Client self = clientRepository.findByUserIdAndDeletedAtIsNull(SecurityUtils.currentUserId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Client profile not found"));
+            selfClientId = self.getId();
+        } else if (!SecurityUtils.isSuperAdmin()) {
+            throw new AccessDeniedException("Forbidden");
+        }
+
+        final UUID scopedClientId = selfClientId;
         return paymentRepository.findAllByOrderByPaymentDateDescCreatedAtDesc().stream()
-                .filter(p -> invoiceMap.containsKey(p.getInvoiceId()))
-                .map(p -> {
-                    Invoice inv = invoiceMap.get(p.getInvoiceId());
-                    return PaymentDto.builder()
-                            .id(p.getId())
-                            .invoiceId(p.getInvoiceId())
-                            .invoiceNumber(inv.getInvoiceNumber())
-                            .clientName(clientNames.get(inv.getClientId()))
-                            .receiptNumber(p.getReceiptNumber())
-                            .amount(p.getAmount())
-                            .paymentDate(p.getPaymentDate())
-                            .paymentMethod(p.getPaymentMethod())
-                            .referenceNumber(p.getReferenceNumber())
-                            .notes(p.getNotes())
-                            .createdAt(p.getCreatedAt())
-                            .build();
+                .filter(p -> {
+                    if (scopedClientId == null) {
+                        return true;
+                    }
+                    UUID cid = resolvePaymentClientId(p, allInvoices);
+                    return scopedClientId.equals(cid);
                 })
+                .map(p -> toPaymentDto(p, allInvoices, clientNames))
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public List<ExpenseDto> listExpenses(UUID projectId, UUID departmentId) {
-        Map<UUID, String> projectNames = projectRepository.findAll().stream()
-                .collect(Collectors.toMap(Project::getId, Project::getName));
+    public List<ExpenseDto> listExpenses(UUID clientId, UUID projectId, UUID departmentId) {
+        Map<UUID, Project> projects = projectRepository.findAll().stream()
+                .collect(Collectors.toMap(Project::getId, p -> p));
+        Map<UUID, String> clientNames = clientRepository.findAll().stream()
+                .collect(Collectors.toMap(Client::getId, Client::getCompanyName));
         Map<UUID, String> deptNames = departmentRepository.findAll().stream()
                 .collect(Collectors.toMap(Department::getId, Department::getName));
 
         return expenseRepository.findAllByOrderByExpenseDateDescCreatedAtDesc().stream()
+                .filter(e -> clientId == null || clientId.equals(resolveExpenseClientId(e, projects)))
                 .filter(e -> projectId == null || projectId.equals(e.getProjectId()))
                 .filter(e -> departmentId == null || departmentId.equals(e.getDepartmentId()))
-                .map(e -> ExpenseDto.builder()
-                        .id(e.getId())
-                        .title(e.getTitle())
-                        .category(e.getCategory())
-                        .amount(e.getAmount())
-                        .expenseDate(e.getExpenseDate())
-                        .projectId(e.getProjectId())
-                        .projectName(e.getProjectId() != null ? projectNames.get(e.getProjectId()) : null)
-                        .departmentId(e.getDepartmentId())
-                        .departmentName(e.getDepartmentId() != null ? deptNames.get(e.getDepartmentId()) : null)
-                        .vendor(e.getVendor())
-                        .notes(e.getNotes())
-                        .createdAt(e.getCreatedAt())
-                        .build())
+                .map(e -> toExpenseDto(e, projects, clientNames, deptNames))
                 .toList();
     }
 
     @Transactional
     public Expense createExpense(@Valid ExpenseRequest request) {
+        UUID resolvedClientId = request.getClientId();
+        if (resolvedClientId == null && request.getProjectId() != null) {
+            resolvedClientId = projectRepository.findById(request.getProjectId())
+                    .map(Project::getClientId)
+                    .orElse(null);
+        }
+
         Expense e = new Expense();
         e.setTitle(request.getTitle().trim());
         e.setCategory(request.getCategory().trim().toUpperCase());
         e.setAmount(request.getAmount().setScale(4, RoundingMode.HALF_UP));
         e.setExpenseDate(request.getExpenseDate());
+        e.setClientId(resolvedClientId);
         e.setProjectId(request.getProjectId());
         e.setDepartmentId(request.getDepartmentId());
         e.setVendor(request.getVendor());
@@ -286,15 +374,210 @@ public class FinanceService {
         return saved;
     }
 
+    @Transactional
+    public ExpenseDto createClientExpense(UUID clientId, @Valid ClientExpenseRequest request) {
+        Client client = clientRepository.findById(clientId)
+                .filter(c -> c.getDeletedAt() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
+
+        if (request.getProjectId() != null) {
+            Project project = projectRepository.findById(request.getProjectId())
+                    .filter(p -> p.getDeletedAt() == null)
+                    .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
+            if (project.getClientId() != null && !clientId.equals(project.getClientId())) {
+                throw new BusinessException("Selected project does not belong to this client");
+            }
+        }
+
+        Expense e = new Expense();
+        e.setClientId(clientId);
+        e.setProjectId(request.getProjectId());
+        e.setTitle(request.getTitle().trim());
+        e.setCategory(request.getCategory().trim().toUpperCase());
+        e.setAmount(request.getAmount().setScale(4, RoundingMode.HALF_UP));
+        e.setExpenseDate(request.getExpenseDate() != null ? request.getExpenseDate() : LocalDate.now());
+        e.setVendor(request.getVendor() != null ? request.getVendor().trim() : null);
+        e.setNotes(request.getNotes() != null ? request.getNotes().trim() : null);
+        e.setRecordedById(SecurityUtils.currentUserId());
+        e.setCreatedAt(Instant.now());
+        Expense saved = expenseRepository.save(e);
+
+        auditService.log("CREATE_CLIENT_EXPENSE", "EXPENSE", saved.getId().toString(),
+                "Recorded " + saved.getCategory() + " expense '" + saved.getTitle() + "' of "
+                        + saved.getAmount().setScale(2, RoundingMode.HALF_UP) + " for client " + client.getCompanyName());
+
+        Map<UUID, Project> projects = projectRepository.findAll().stream()
+                .collect(Collectors.toMap(Project::getId, p -> p));
+        return toExpenseDto(saved, projects, Map.of(client.getId(), client.getCompanyName()), Map.of());
+    }
+
+    @Transactional
+    public void deleteClientExpense(UUID clientId, UUID expenseId) {
+        Expense expense = expenseRepository.findById(expenseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Expense not found"));
+        Map<UUID, Project> projects = projectRepository.findAll().stream()
+                .collect(Collectors.toMap(Project::getId, p -> p));
+        UUID resolvedClientId = resolveExpenseClientId(expense, projects);
+        if (!clientId.equals(resolvedClientId)) {
+            throw new BusinessException("Expense does not belong to this client");
+        }
+        expenseRepository.delete(expense);
+        auditService.log("DELETE_CLIENT_EXPENSE", "EXPENSE", expenseId.toString(),
+                "Deleted expense '" + expense.getTitle() + "' for client " + clientId);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<UUID, ClientFinancialMetrics> computeMetricsForAllClients() {
+        List<Client> clients = clientRepository.findAllByDeletedAtIsNullOrderByCreatedAtDesc();
+        List<Payment> allPayments = paymentRepository.findAll();
+        List<Expense> allExpenses = expenseRepository.findAll();
+        Map<UUID, Invoice> invoiceMap = invoiceRepository.findAll().stream()
+                .collect(Collectors.toMap(Invoice::getId, i -> i));
+        Map<UUID, Project> projectMap = projectRepository.findAll().stream()
+                .collect(Collectors.toMap(Project::getId, p -> p));
+
+        Map<UUID, BigDecimal> paymentsByClient = new HashMap<>();
+        Map<UUID, Integer> paymentCountByClient = new HashMap<>();
+        for (Payment p : allPayments) {
+            UUID cid = resolvePaymentClientId(p, invoiceMap);
+            if (cid != null) {
+                paymentsByClient.merge(cid, p.getAmount(), BigDecimal::add);
+                paymentCountByClient.merge(cid, 1, Integer::sum);
+            }
+        }
+
+        Map<UUID, BigDecimal> expensesByClient = new HashMap<>();
+        Map<UUID, Integer> expenseCountByClient = new HashMap<>();
+        for (Expense e : allExpenses) {
+            UUID cid = resolveExpenseClientId(e, projectMap);
+            if (cid != null) {
+                expensesByClient.merge(cid, e.getAmount(), BigDecimal::add);
+                expenseCountByClient.merge(cid, 1, Integer::sum);
+            }
+        }
+
+        Map<UUID, ClientFinancialMetrics> result = new HashMap<>();
+        for (Client c : clients) {
+            BigDecimal agreed = c.getAgreedAmount() != null ? c.getAgreedAmount() : BigDecimal.ZERO;
+            BigDecimal received = paymentsByClient.getOrDefault(c.getId(), BigDecimal.ZERO);
+            BigDecimal remaining = agreed.subtract(received).max(BigDecimal.ZERO);
+            BigDecimal cost = expensesByClient.getOrDefault(c.getId(), BigDecimal.ZERO);
+            BigDecimal expectedProfit = agreed.subtract(cost);
+            BigDecimal realizedCash = received.subtract(cost);
+
+            result.put(c.getId(), ClientFinancialMetrics.builder()
+                    .agreedAmount(agreed.setScale(2, RoundingMode.HALF_UP))
+                    .amountReceived(received.setScale(2, RoundingMode.HALF_UP))
+                    .remainingBalance(remaining.setScale(2, RoundingMode.HALF_UP))
+                    .totalProjectCost(cost.setScale(2, RoundingMode.HALF_UP))
+                    .expectedProfit(expectedProfit.setScale(2, RoundingMode.HALF_UP))
+                    .realizedCashPosition(realizedCash.setScale(2, RoundingMode.HALF_UP))
+                    .paymentCount(paymentCountByClient.getOrDefault(c.getId(), 0))
+                    .expenseCount(expenseCountByClient.getOrDefault(c.getId(), 0))
+                    .build());
+        }
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public ClientFinancialDetailDto getClientFinancialDetails(UUID clientId) {
+        Client client = clientRepository.findById(clientId)
+                .filter(c -> c.getDeletedAt() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
+
+        Map<UUID, Invoice> allInvoices = invoiceRepository.findAll().stream()
+                .collect(Collectors.toMap(Invoice::getId, i -> i));
+        Map<UUID, Project> allProjects = projectRepository.findAll().stream()
+                .collect(Collectors.toMap(Project::getId, p -> p));
+        Map<UUID, String> deptNames = departmentRepository.findAll().stream()
+                .collect(Collectors.toMap(Department::getId, Department::getName));
+        Map<UUID, String> clientNames = Map.of(client.getId(), client.getCompanyName());
+
+        List<PaymentDto> payments = paymentRepository.findAllByOrderByPaymentDateDescCreatedAtDesc().stream()
+                .filter(p -> clientId.equals(resolvePaymentClientId(p, allInvoices)))
+                .map(p -> toPaymentDto(p, allInvoices, clientNames))
+                .toList();
+
+        List<ExpenseDto> expenses = expenseRepository.findAllByOrderByExpenseDateDescCreatedAtDesc().stream()
+                .filter(e -> clientId.equals(resolveExpenseClientId(e, allProjects)))
+                .map(e -> toExpenseDto(e, allProjects, clientNames, deptNames))
+                .toList();
+
+        BigDecimal agreed = client.getAgreedAmount() != null ? client.getAgreedAmount() : BigDecimal.ZERO;
+        BigDecimal received = payments.stream().map(PaymentDto::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal remaining = agreed.subtract(received).max(BigDecimal.ZERO);
+        BigDecimal cost = expenses.stream().map(ExpenseDto::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal expectedProfit = agreed.subtract(cost);
+        BigDecimal realizedCash = received.subtract(cost);
+
+        ClientFinancialMetrics metrics = ClientFinancialMetrics.builder()
+                .agreedAmount(agreed.setScale(2, RoundingMode.HALF_UP))
+                .amountReceived(received.setScale(2, RoundingMode.HALF_UP))
+                .remainingBalance(remaining.setScale(2, RoundingMode.HALF_UP))
+                .totalProjectCost(cost.setScale(2, RoundingMode.HALF_UP))
+                .expectedProfit(expectedProfit.setScale(2, RoundingMode.HALF_UP))
+                .realizedCashPosition(realizedCash.setScale(2, RoundingMode.HALF_UP))
+                .paymentCount(payments.size())
+                .expenseCount(expenses.size())
+                .build();
+
+        return ClientFinancialDetailDto.builder()
+                .clientId(client.getId())
+                .companyName(client.getCompanyName())
+                .clientName(client.getClientName())
+                .serviceType(client.getServiceType())
+                .metrics(metrics)
+                .payments(payments)
+                .expenses(expenses)
+                .build();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ClientFinancialOverviewRow> getClientPortfolioOverview() {
+        List<Client> clients = clientRepository.findAllByDeletedAtIsNullOrderByCreatedAtDesc();
+        Map<UUID, ClientFinancialMetrics> metricsMap = computeMetricsForAllClients();
+        return clients.stream()
+                .map(c -> {
+                    ClientFinancialMetrics m = metricsMap.get(c.getId());
+                    return ClientFinancialOverviewRow.builder()
+                            .clientId(c.getId())
+                            .companyName(c.getCompanyName())
+                            .clientName(c.getClientName())
+                            .serviceType(c.getServiceType())
+                            .status(c.getStatus())
+                            .agreedAmount(m.getAgreedAmount())
+                            .amountReceived(m.getAmountReceived())
+                            .remainingBalance(m.getRemainingBalance())
+                            .totalProjectCost(m.getTotalProjectCost())
+                            .expectedProfit(m.getExpectedProfit())
+                            .realizedCashPosition(m.getRealizedCashPosition())
+                            .paymentCount(m.getPaymentCount())
+                            .expenseCount(m.getExpenseCount())
+                            .build();
+                })
+                .toList();
+    }
+
     @Transactional(readOnly = true)
     public FinanceSummaryDto summary() {
         List<Invoice> invoices = invoiceRepository.findAll();
+        List<Payment> payments = paymentRepository.findAll();
         List<Expense> expenses = expenseRepository.findAll();
+        List<Client> clients = clientRepository.findAllByDeletedAtIsNullOrderByCreatedAtDesc();
+        Map<UUID, ClientFinancialMetrics> clientMetrics = computeMetricsForAllClients();
 
         BigDecimal totalInvoiced = invoices.stream().map(Invoice::getTotalAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal totalCollected = invoices.stream().map(Invoice::getPaidAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalCollected = payments.stream().map(Payment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalOutstanding = invoices.stream().map(Invoice::getOutstandingAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalExpenses = expenses.stream().map(Expense::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        BigDecimal totalAgreed = clients.stream()
+                .map(c -> c.getAgreedAmount() != null ? c.getAgreedAmount() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalRemainingBalance = clientMetrics.values().stream()
+                .map(ClientFinancialMetrics::getRemainingBalance)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalExpectedProfit = totalAgreed.subtract(totalExpenses);
 
         return FinanceSummaryDto.builder()
                 .totalInvoiced(totalInvoiced.setScale(2, RoundingMode.HALF_UP))
@@ -302,9 +585,79 @@ public class FinanceService {
                 .totalOutstanding(totalOutstanding.setScale(2, RoundingMode.HALF_UP))
                 .totalExpenses(totalExpenses.setScale(2, RoundingMode.HALF_UP))
                 .netCashFlow(totalCollected.subtract(totalExpenses).setScale(2, RoundingMode.HALF_UP))
+                .totalAgreedAmount(totalAgreed.setScale(2, RoundingMode.HALF_UP))
+                .totalRemainingBalance(totalRemainingBalance.setScale(2, RoundingMode.HALF_UP))
+                .totalExpectedProfit(totalExpectedProfit.setScale(2, RoundingMode.HALF_UP))
                 .invoiceCount(invoices.size())
                 .overdueCount(invoices.stream().filter(i -> "OVERDUE".equals(i.getPaymentStatus())
                         || (i.getOutstandingAmount().compareTo(BigDecimal.ZERO) > 0 && i.getDueDate().isBefore(LocalDate.now()))).count())
+                .build();
+    }
+
+    private UUID resolvePaymentClientId(Payment p, Map<UUID, Invoice> invoiceMap) {
+        if (p.getClientId() != null) {
+            return p.getClientId();
+        }
+        if (p.getInvoiceId() != null) {
+            Invoice inv = invoiceMap != null
+                    ? invoiceMap.get(p.getInvoiceId())
+                    : invoiceRepository.findById(p.getInvoiceId()).orElse(null);
+            return inv != null ? inv.getClientId() : null;
+        }
+        return null;
+    }
+
+    private UUID resolveExpenseClientId(Expense e, Map<UUID, Project> projectMap) {
+        if (e.getClientId() != null) {
+            return e.getClientId();
+        }
+        if (e.getProjectId() != null) {
+            Project proj = projectMap != null
+                    ? projectMap.get(e.getProjectId())
+                    : projectRepository.findById(e.getProjectId()).orElse(null);
+            return proj != null ? proj.getClientId() : null;
+        }
+        return null;
+    }
+
+    private PaymentDto toPaymentDto(Payment p, Map<UUID, Invoice> allInvoices, Map<UUID, String> clientNames) {
+        Invoice inv = p.getInvoiceId() != null ? allInvoices.get(p.getInvoiceId()) : null;
+        UUID clientId = p.getClientId() != null ? p.getClientId() : (inv != null ? inv.getClientId() : null);
+        return PaymentDto.builder()
+                .id(p.getId())
+                .invoiceId(p.getInvoiceId())
+                .invoiceNumber(inv != null ? inv.getInvoiceNumber() : null)
+                .clientId(clientId)
+                .clientName(clientId != null ? clientNames.get(clientId) : null)
+                .receiptNumber(p.getReceiptNumber())
+                .amount(p.getAmount().setScale(2, RoundingMode.HALF_UP))
+                .paymentDate(p.getPaymentDate())
+                .paymentMethod(p.getPaymentMethod())
+                .referenceNumber(p.getReferenceNumber())
+                .notes(p.getNotes())
+                .createdAt(p.getCreatedAt())
+                .build();
+    }
+
+    private ExpenseDto toExpenseDto(Expense e, Map<UUID, Project> projects,
+                                    Map<UUID, String> clientNames, Map<UUID, String> deptNames) {
+        Project project = e.getProjectId() != null ? projects.get(e.getProjectId()) : null;
+        UUID clientId = e.getClientId() != null ? e.getClientId() : (project != null ? project.getClientId() : null);
+        return ExpenseDto.builder()
+                .id(e.getId())
+                .title(e.getTitle())
+                .category(e.getCategory())
+                .amount(e.getAmount().setScale(2, RoundingMode.HALF_UP))
+                .expenseDate(e.getExpenseDate())
+                .clientId(clientId)
+                .clientName(clientId != null ? clientNames.get(clientId) : null)
+                .projectId(e.getProjectId())
+                .projectName(project != null ? project.getName() : null)
+                .departmentId(e.getDepartmentId())
+                .departmentName(e.getDepartmentId() != null ? deptNames.get(e.getDepartmentId()) : null)
+                .vendor(e.getVendor())
+                .notes(e.getNotes())
+                .createdAt(e.getCreatedAt())
                 .build();
     }
 
@@ -452,6 +805,17 @@ public class FinanceService {
     }
 
     @Data
+    public static class ClientPaymentRequest {
+        @NotNull @DecimalMin("0.01")
+        private BigDecimal amount;
+        private LocalDate paymentDate;
+        private String paymentMethod = "BANK_TRANSFER";
+        private String referenceNumber;
+        private UUID invoiceId;
+        private String notes;
+    }
+
+    @Data
     public static class ExpenseRequest {
         @NotBlank
         private String title;
@@ -461,8 +825,23 @@ public class FinanceService {
         private BigDecimal amount;
         @NotNull
         private LocalDate expenseDate;
+        private UUID clientId;
         private UUID projectId;
         private UUID departmentId;
+        private String vendor;
+        private String notes;
+    }
+
+    @Data
+    public static class ClientExpenseRequest {
+        @NotBlank
+        private String title;
+        @NotBlank
+        private String category;
+        @NotNull @DecimalMin("0.01")
+        private BigDecimal amount;
+        private LocalDate expenseDate;
+        private UUID projectId;
         private String vendor;
         private String notes;
     }
@@ -503,6 +882,7 @@ public class FinanceService {
         private UUID id;
         private UUID invoiceId;
         private String invoiceNumber;
+        private UUID clientId;
         private String clientName;
         private String receiptNumber;
         private BigDecimal amount;
@@ -521,6 +901,8 @@ public class FinanceService {
         private String category;
         private BigDecimal amount;
         private LocalDate expenseDate;
+        private UUID clientId;
+        private String clientName;
         private UUID projectId;
         private String projectName;
         private UUID departmentId;
@@ -538,8 +920,53 @@ public class FinanceService {
         private BigDecimal totalOutstanding;
         private BigDecimal totalExpenses;
         private BigDecimal netCashFlow;
+        private BigDecimal totalAgreedAmount;
+        private BigDecimal totalRemainingBalance;
+        private BigDecimal totalExpectedProfit;
         private long invoiceCount;
         private long overdueCount;
     }
-}
 
+    @Data
+    @Builder
+    public static class ClientFinancialMetrics {
+        private BigDecimal agreedAmount;
+        private BigDecimal amountReceived;
+        private BigDecimal remainingBalance;
+        private BigDecimal totalProjectCost;
+        private BigDecimal expectedProfit;
+        private BigDecimal realizedCashPosition;
+        private int paymentCount;
+        private int expenseCount;
+    }
+
+    @Data
+    @Builder
+    public static class ClientFinancialDetailDto {
+        private UUID clientId;
+        private String companyName;
+        private String clientName;
+        private String serviceType;
+        private ClientFinancialMetrics metrics;
+        private List<PaymentDto> payments;
+        private List<ExpenseDto> expenses;
+    }
+
+    @Data
+    @Builder
+    public static class ClientFinancialOverviewRow {
+        private UUID clientId;
+        private String companyName;
+        private String clientName;
+        private String serviceType;
+        private String status;
+        private BigDecimal agreedAmount;
+        private BigDecimal amountReceived;
+        private BigDecimal remainingBalance;
+        private BigDecimal totalProjectCost;
+        private BigDecimal expectedProfit;
+        private BigDecimal realizedCashPosition;
+        private int paymentCount;
+        private int expenseCount;
+    }
+}

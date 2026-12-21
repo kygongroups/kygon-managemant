@@ -1,9 +1,22 @@
 import { apiClient } from './apiClient';
-import type { ApiResponse, Expense, FinanceSummary, Invoice, InvoiceDetail, Payment } from '@/types';
+import type {
+  ApiResponse,
+  ClientFinancialOverviewRow,
+  Expense,
+  FinanceSummary,
+  Invoice,
+  InvoiceDetail,
+  Payment,
+} from '@/types';
 
 export const financeService = {
   async summary(): Promise<FinanceSummary> {
     const res = await apiClient.get<ApiResponse<FinanceSummary>>('/finance/summary');
+    return res.data.data;
+  },
+
+  async clientPortfolioSummary(): Promise<ClientFinancialOverviewRow[]> {
+    const res = await apiClient.get<ApiResponse<ClientFinancialOverviewRow[]>>('/finance/clients-summary');
     return res.data.data;
   },
 
@@ -37,7 +50,7 @@ export const financeService = {
     return res.data.data;
   },
 
-  async listExpenses(params?: { projectId?: string; departmentId?: string }): Promise<Expense[]> {
+  async listExpenses(params?: { clientId?: string; projectId?: string; departmentId?: string }): Promise<Expense[]> {
     const res = await apiClient.get<ApiResponse<Expense[]>>('/finance/expenses', { params });
     return res.data.data;
   },

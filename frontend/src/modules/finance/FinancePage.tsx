@@ -1,6 +1,18 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Receipt, CreditCard, TrendingDown, IndianRupee, Trash2, Printer } from 'lucide-react';
+import {
+  Plus,
+  Receipt,
+  CreditCard,
+  TrendingDown,
+  TrendingUp,
+  IndianRupee,
+  Wallet,
+  Trash2,
+  Printer,
+  Eye,
+} from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { financeService } from '@/services/financeService';
@@ -22,8 +34,13 @@ import {
   Textarea,
 } from '@/components/ui';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import {
+  EXPENSE_CATEGORIES,
+  RecordClientExpenseModal,
+  RecordClientPaymentModal,
+} from '@/modules/clients/ClientFinancialModals';
 import { formatCurrency, formatDate, getErrorMessage } from '@/utils/format';
-import type { Invoice } from '@/types';
+import type { ClientFinancialOverviewRow, Invoice } from '@/types';
 
 export const FinancePage: React.FC = () => {
   const { hasRole } = useAuth();
@@ -31,12 +48,16 @@ export const FinancePage: React.FC = () => {
   const queryClient = useQueryClient();
   const isAdmin = hasRole('SUPER_ADMIN');
 
-  const [tab, setTab] = useState<'invoices' | 'payments' | 'expenses'>('invoices');
+  const [tab, setTab] = useState<'clients' | 'invoices' | 'payments' | 'expenses'>(
+    isAdmin ? 'clients' : 'invoices'
+  );
   const [statusFilter, setStatusFilter] = useState('');
   const [invoiceModal, setInvoiceModal] = useState(false);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
   const [paymentModalInvoice, setPaymentModalInvoice] = useState<Invoice | null>(null);
   const [expenseModal, setExpenseModal] = useState(false);
+  const [quickPayClient, setQuickPayClient] = useState<ClientFinancialOverviewRow | null>(null);
+  const [quickExpenseClient, setQuickExpenseClient] = useState<ClientFinancialOverviewRow | null>(null);
 
   const [invoiceForm, setInvoiceForm] = useState({
     clientId: '',
@@ -59,9 +80,10 @@ export const FinancePage: React.FC = () => {
 
   const [expenseForm, setExpenseForm] = useState({
     title: '',
-    category: 'INFRASTRUCTURE',
+    category: 'DEVELOPMENT',
     amount: '',
     expenseDate: new Date().toISOString().slice(0, 10),
+    clientId: '',
     projectId: '',
     departmentId: '',
     vendor: '',
@@ -71,6 +93,12 @@ export const FinancePage: React.FC = () => {
   const { data: summary } = useQuery({
     queryKey: ['finance-summary'],
     queryFn: financeService.summary,
+    enabled: isAdmin,
+  });
+
+  const { data: clientPortfolio = [] } = useQuery({
+    queryKey: ['finance-clients-summary'],
+    queryFn: financeService.clientPortfolioSummary,
     enabled: isAdmin,
   });
 
@@ -135,6 +163,7 @@ export const FinancePage: React.FC = () => {
       setInvoiceModal(false);
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['finance-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['finance-clients-summary'] });
     },
     onError: (err) => showToast(getErrorMessage(err), 'error'),
   });
@@ -154,6 +183,8 @@ export const FinancePage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['finance-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['finance-clients-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
       if (selectedInvoiceId) queryClient.invalidateQueries({ queryKey: ['invoice-detail', selectedInvoiceId] });
     },
     onError: (err) => showToast(getErrorMessage(err), 'error'),
@@ -164,6 +195,7 @@ export const FinancePage: React.FC = () => {
       financeService.createExpense({
         ...expenseForm,
         amount: Number(expenseForm.amount),
+        clientId: expenseForm.clientId || undefined,
         projectId: expenseForm.projectId || undefined,
         departmentId: expenseForm.departmentId || undefined,
       }),
@@ -172,9 +204,10 @@ export const FinancePage: React.FC = () => {
       setExpenseModal(false);
       setExpenseForm({
         title: '',
-        category: 'INFRASTRUCTURE',
+        category: 'DEVELOPMENT',
         amount: '',
         expenseDate: new Date().toISOString().slice(0, 10),
+        clientId: '',
         projectId: '',
         departmentId: '',
         vendor: '',
@@ -182,6 +215,8 @@ export const FinancePage: React.FC = () => {
       });
       queryClient.invalidateQueries({ queryKey: ['expenses'] });
       queryClient.invalidateQueries({ queryKey: ['finance-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['finance-clients-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
     },
     onError: (err) => showToast(getErrorMessage(err), 'error'),
   });
@@ -198,10 +233,10 @@ export const FinancePage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Finance & Billing"
+        title="Finance Dashboard"
         subtitle={
           isAdmin
-            ? 'Manage client invoices, partial/full payment receipts, and company expenses.'
+            ? 'Client profitability, payments received, project costs, invoices, and cash position.'
             : 'View your invoices, balances, and payment receipts.'
         }
         actions={
@@ -219,16 +254,62 @@ export const FinancePage: React.FC = () => {
       />
 
       {isAdmin && summary && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard label="Total Invoiced" value={formatCurrency(summary.totalInvoiced)} subtext={`${summary.invoiceCount} invoices`} icon={<Receipt className="h-5 w-5" />} accent="neutral" />
-          <StatCard label="Collected Revenue" value={formatCurrency(summary.totalCollected)} icon={<IndianRupee className="h-5 w-5" />} accent="green" />
-          <StatCard label="Outstanding Receivables" value={formatCurrency(summary.totalOutstanding)} subtext={`${summary.overdueCount} overdue`} icon={<CreditCard className="h-5 w-5" />} accent="orange" />
-          <StatCard label="Recorded Expenses" value={formatCurrency(summary.totalExpenses)} subtext={`Net: ${formatCurrency(summary.netCashFlow)}`} icon={<TrendingDown className="h-5 w-5" />} accent="red" />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <StatCard
+            label="Total Agreed"
+            value={formatCurrency(summary.totalAgreedAmount)}
+            subtext={`Invoiced: ${formatCurrency(summary.totalInvoiced)}`}
+            icon={<Receipt className="h-5 w-5" />}
+            accent="neutral"
+          />
+          <StatCard
+            label="Total Received"
+            value={formatCurrency(summary.totalCollected)}
+            subtext={`${payments.length} payment(s)`}
+            icon={<IndianRupee className="h-5 w-5" />}
+            accent="green"
+          />
+          <StatCard
+            label="Pending Balance"
+            value={formatCurrency(summary.totalRemainingBalance)}
+            subtext={`Overdue Inv: ${summary.overdueCount}`}
+            icon={<CreditCard className="h-5 w-5" />}
+            accent={summary.totalRemainingBalance > 0 ? 'orange' : 'green'}
+          />
+          <StatCard
+            label="Project & Org Costs"
+            value={formatCurrency(summary.totalExpenses)}
+            subtext={`${expenses.length} expense(s)`}
+            icon={<TrendingDown className="h-5 w-5" />}
+            accent="red"
+          />
+          <StatCard
+            label="Expected Profit"
+            value={formatCurrency(summary.totalExpectedProfit)}
+            subtext="Agreed − Total Costs"
+            icon={<TrendingUp className="h-5 w-5" />}
+            accent={summary.totalExpectedProfit >= 0 ? 'green' : 'red'}
+          />
+          <StatCard
+            label="Realized Cash"
+            value={formatCurrency(summary.netCashFlow)}
+            subtext="Received − Total Costs"
+            icon={<Wallet className="h-5 w-5" />}
+            accent={summary.netCashFlow >= 0 ? 'green' : 'red'}
+          />
         </div>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-[#E5E7EB] bg-white p-0.5 dark:border-[#2E3038] dark:bg-[#1D1E22]">
+        <div className="inline-flex flex-wrap rounded-lg border border-[#E5E7EB] bg-white p-0.5 dark:border-[#2E3038] dark:bg-[#1D1E22]">
+          {isAdmin && (
+            <button
+              onClick={() => setTab('clients')}
+              className={`rounded-md px-3.5 py-1.5 text-xs font-medium ${tab === 'clients' ? 'bg-[#FEE2E2] text-[#DC2626]' : 'text-[#6B7280]'}`}
+            >
+              Client Financials ({clientPortfolio.length})
+            </button>
+          )}
           <button
             onClick={() => setTab('invoices')}
             className={`rounded-md px-3.5 py-1.5 text-xs font-medium ${tab === 'invoices' ? 'bg-[#FEE2E2] text-[#DC2626]' : 'text-[#6B7280]'}`}
@@ -266,6 +347,87 @@ export const FinancePage: React.FC = () => {
         <LoadingState label="Loading financial records..." />
       ) : error ? (
         <ErrorState message={getErrorMessage(error)} onRetry={() => refetch()} />
+      ) : tab === 'clients' && isAdmin ? (
+        clientPortfolio.length === 0 ? (
+          <EmptyState title="No client records yet" description="Register clients to track agreements, payments, and project costs." />
+        ) : (
+          <Card className="overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-xs font-semibold uppercase text-[#6B7280] dark:border-[#2E3038] dark:bg-[#16171B]">
+                  <tr>
+                    <th className="px-4 py-3">Client</th>
+                    <th className="px-4 py-3 text-right">Agreed</th>
+                    <th className="px-4 py-3 text-right">Received</th>
+                    <th className="px-4 py-3 text-right">Remaining</th>
+                    <th className="px-4 py-3 text-right">Project Cost</th>
+                    <th className="px-4 py-3 text-right">Exp. Profit</th>
+                    <th className="px-4 py-3 text-right">Cash Pos.</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E7EB] dark:divide-[#2E3038]">
+                  {clientPortfolio.map((row) => (
+                    <tr key={row.clientId} className="hover:bg-[#F9FAFB] dark:hover:bg-[#23252C]">
+                      <td className="px-4 py-3">
+                        <Link
+                          to={`/clients/${row.clientId}`}
+                          className="font-semibold text-[#252525] hover:text-[#DC2626] dark:text-white"
+                        >
+                          {row.companyName}
+                        </Link>
+                        <p className="text-xs text-[#6B7280]">
+                          {row.clientName || row.serviceType || '—'} · {row.paymentCount} pay · {row.expenseCount} exp
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs font-semibold whitespace-nowrap">
+                        {formatCurrency(row.agreedAmount)}
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs font-semibold text-emerald-600 whitespace-nowrap">
+                        {formatCurrency(row.amountReceived)}
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs font-semibold text-amber-600 whitespace-nowrap">
+                        {formatCurrency(row.remainingBalance)}
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs font-semibold text-[#DC2626] whitespace-nowrap">
+                        {formatCurrency(row.totalProjectCost)}
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-right text-xs font-bold whitespace-nowrap ${
+                          row.expectedProfit >= 0 ? 'text-emerald-600' : 'text-[#991B1B]'
+                        }`}
+                      >
+                        {formatCurrency(row.expectedProfit)}
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-right text-xs font-bold whitespace-nowrap ${
+                          row.realizedCashPosition >= 0 ? 'text-emerald-600' : 'text-[#991B1B]'
+                        }`}
+                      >
+                        {formatCurrency(row.realizedCashPosition)}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex gap-1">
+                          <Link to={`/clients/${row.clientId}`}>
+                            <Button variant="ghost" size="sm" title="View client ledger">
+                              <Eye className="h-4 w-4" />
+                            </Button>
+                          </Link>
+                          <Button variant="secondary" size="sm" onClick={() => setQuickPayClient(row)}>
+                            + Pay
+                          </Button>
+                          <Button variant="secondary" size="sm" onClick={() => setQuickExpenseClient(row)}>
+                            + Cost
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        )
       ) : tab === 'invoices' ? (
         invoices.length === 0 ? (
           <EmptyState title="No invoices found" description="Create an invoice or adjust payment status filter." />
@@ -334,22 +496,35 @@ export const FinancePage: React.FC = () => {
               <thead className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-xs font-semibold uppercase text-[#6B7280] dark:border-[#2E3038] dark:bg-[#16171B]">
                 <tr>
                   <th className="px-4 py-3">Receipt #</th>
-                  <th className="px-4 py-3">Invoice</th>
                   <th className="px-4 py-3">Client</th>
+                  <th className="px-4 py-3">Reference / Description</th>
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Method</th>
-                  <th className="px-4 py-3">Amount</th>
+                  <th className="px-4 py-3 text-right">Amount</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB] dark:divide-[#2E3038]">
                 {payments.map((p) => (
                   <tr key={p.id}>
                     <td className="px-4 py-3 font-mono text-xs font-bold text-[#DC2626]">{p.receiptNumber}</td>
-                    <td className="px-4 py-3 text-xs font-semibold">{p.invoiceNumber}</td>
-                    <td className="px-4 py-3 text-xs text-[#6B7280]">{p.clientName}</td>
+                    <td className="px-4 py-3 text-xs font-semibold">
+                      {p.clientId ? (
+                        <Link to={`/clients/${p.clientId}`} className="hover:text-[#DC2626]">
+                          {p.clientName || 'Client'}
+                        </Link>
+                      ) : (
+                        p.clientName || '—'
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-[#6B7280]">
+                      <span className="font-medium text-[#252525] dark:text-gray-200">
+                        {p.notes || p.invoiceNumber || 'Direct Client Payment'}
+                      </span>
+                      {p.invoiceNumber && p.notes && <span className="block text-[11px]">{p.invoiceNumber}</span>}
+                    </td>
                     <td className="px-4 py-3 text-xs text-[#6B7280]">{formatDate(p.paymentDate)}</td>
                     <td className="px-4 py-3 text-xs">{p.paymentMethod}</td>
-                    <td className="px-4 py-3 font-bold text-emerald-600">{formatCurrency(p.amount)}</td>
+                    <td className="px-4 py-3 text-right font-bold text-emerald-600">{formatCurrency(p.amount)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -362,23 +537,28 @@ export const FinancePage: React.FC = () => {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-xs font-semibold uppercase text-[#6B7280] dark:border-[#2E3038] dark:bg-[#16171B]">
                 <tr>
-                  <th className="px-4 py-3">Title</th>
+                  <th className="px-4 py-3">Title & Description</th>
                   <th className="px-4 py-3">Category</th>
-                  <th className="px-4 py-3">Project / Dept</th>
+                  <th className="px-4 py-3">Client / Project / Dept</th>
                   <th className="px-4 py-3">Vendor</th>
                   <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Amount</th>
+                  <th className="px-4 py-3 text-right">Amount</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB] dark:divide-[#2E3038]">
                 {expenses.map((ex) => (
                   <tr key={ex.id}>
-                    <td className="px-4 py-3 font-semibold text-[#252525] dark:text-white">{ex.title}</td>
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-[#252525] dark:text-white">{ex.title}</p>
+                      {ex.notes && <p className="text-xs text-[#6B7280]">{ex.notes}</p>}
+                    </td>
                     <td className="px-4 py-3 text-xs"><StatusBadge value={ex.category} /></td>
-                    <td className="px-4 py-3 text-xs text-[#6B7280]">{ex.projectName || ex.departmentName || 'Company-Wide'}</td>
+                    <td className="px-4 py-3 text-xs text-[#6B7280]">
+                      {ex.clientName || ex.projectName || ex.departmentName || 'Company-Wide'}
+                    </td>
                     <td className="px-4 py-3 text-xs text-[#6B7280]">{ex.vendor || '—'}</td>
                     <td className="px-4 py-3 text-xs text-[#6B7280]">{formatDate(ex.expenseDate)}</td>
-                    <td className="px-4 py-3 font-semibold text-[#DC2626]">{formatCurrency(ex.amount)}</td>
+                    <td className="px-4 py-3 text-right font-semibold text-[#DC2626]">{formatCurrency(ex.amount)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -530,7 +710,7 @@ export const FinancePage: React.FC = () => {
         </form>
       </Modal>
 
-      {/* Record Payment Modal */}
+      {/* Record Invoice Payment Modal */}
       <Modal
         open={Boolean(paymentModalInvoice)}
         onClose={() => setPaymentModalInvoice(null)}
@@ -565,6 +745,7 @@ export const FinancePage: React.FC = () => {
               <Label>Method</Label>
               <Select value={paymentForm.paymentMethod} onChange={(e) => setPaymentForm({ ...paymentForm, paymentMethod: e.target.value })}>
                 <option value="BANK_TRANSFER">Bank Transfer</option>
+                <option value="UPI">UPI</option>
                 <option value="WIRE_TRANSFER">Wire Transfer</option>
                 <option value="CARD">Card</option>
                 <option value="ACH">ACH</option>
@@ -574,6 +755,10 @@ export const FinancePage: React.FC = () => {
               <Label>Reference #</Label>
               <Input value={paymentForm.referenceNumber} onChange={(e) => setPaymentForm({ ...paymentForm, referenceNumber: e.target.value })} />
             </div>
+          </div>
+          <div>
+            <Label>Description / Notes</Label>
+            <Textarea rows={2} value={paymentForm.notes} onChange={(e) => setPaymentForm({ ...paymentForm, notes: e.target.value })} />
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setPaymentModalInvoice(null)}>Cancel</Button>
@@ -599,11 +784,9 @@ export const FinancePage: React.FC = () => {
             <div>
               <Label>Category *</Label>
               <Select value={expenseForm.category} onChange={(e) => setExpenseForm({ ...expenseForm, category: e.target.value })}>
-                <option value="INFRASTRUCTURE">Infrastructure</option>
-                <option value="SOFTWARE">Software Licenses</option>
-                <option value="PAYROLL">Payroll & Benefits</option>
-                <option value="MARKETING">Marketing</option>
-                <option value="OPERATIONS">Operations</option>
+                {EXPENSE_CATEGORIES.map((cat) => (
+                  <option key={cat.value} value={cat.value}>{cat.label}</option>
+                ))}
               </Select>
             </div>
             <div>
@@ -619,7 +802,16 @@ export const FinancePage: React.FC = () => {
               <Input value={expenseForm.vendor} onChange={(e) => setExpenseForm({ ...expenseForm, vendor: e.target.value })} />
             </div>
             <div>
-              <Label>Project</Label>
+              <Label>Client (Optional)</Label>
+              <Select value={expenseForm.clientId} onChange={(e) => setExpenseForm({ ...expenseForm, clientId: e.target.value })}>
+                <option value="">None (General)</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>{c.companyName}</option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label>Project (Optional)</Label>
               <Select value={expenseForm.projectId} onChange={(e) => setExpenseForm({ ...expenseForm, projectId: e.target.value })}>
                 <option value="">None</option>
                 {projects.map((p) => (
@@ -627,15 +819,19 @@ export const FinancePage: React.FC = () => {
                 ))}
               </Select>
             </div>
-            <div>
-              <Label>Department</Label>
-              <Select value={expenseForm.departmentId} onChange={(e) => setExpenseForm({ ...expenseForm, departmentId: e.target.value })}>
-                <option value="">None</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>{d.name}</option>
-                ))}
-              </Select>
-            </div>
+          </div>
+          <div>
+            <Label>Department (Optional)</Label>
+            <Select value={expenseForm.departmentId} onChange={(e) => setExpenseForm({ ...expenseForm, departmentId: e.target.value })}>
+              <option value="">None</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>{d.name}</option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label>Description / Notes</Label>
+            <Textarea rows={2} value={expenseForm.notes} onChange={(e) => setExpenseForm({ ...expenseForm, notes: e.target.value })} />
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setExpenseModal(false)}>Cancel</Button>
@@ -702,7 +898,31 @@ export const FinancePage: React.FC = () => {
           <LoadingState label="Loading invoice..." />
         )}
       </Modal>
+
+      {/* Quick Client Payment & Project Expense Modals from Finance Ledger */}
+      <RecordClientPaymentModal
+        client={
+          quickPayClient
+            ? {
+                id: quickPayClient.clientId,
+                companyName: quickPayClient.companyName,
+                remainingBalance: quickPayClient.remainingBalance,
+              }
+            : null
+        }
+        onClose={() => setQuickPayClient(null)}
+      />
+      <RecordClientExpenseModal
+        client={
+          quickExpenseClient
+            ? {
+                id: quickExpenseClient.clientId,
+                companyName: quickExpenseClient.companyName,
+              }
+            : null
+        }
+        onClose={() => setQuickExpenseClient(null)}
+      />
     </div>
   );
 };
-

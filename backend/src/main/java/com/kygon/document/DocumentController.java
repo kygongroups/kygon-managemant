@@ -57,6 +57,7 @@ public class DocumentController {
     private final AuditService auditService;
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','CLIENT')")
     @Transactional(readOnly = true)
     public ApiResponse<List<DocumentDto>> list(
             @RequestParam(required = false) String category,
@@ -86,7 +87,7 @@ public class DocumentController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER')")
     @Transactional
     public ApiResponse<DocumentDto> upload(
             @RequestParam("title") String title,
@@ -135,7 +136,7 @@ public class DocumentController {
     }
 
     @PostMapping("/{id}/versions")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER')")
     @Transactional
     public ApiResponse<DocumentDto> uploadVersion(@PathVariable UUID id, @RequestParam("file") MultipartFile file) {
         Document doc = documentRepository.findById(id)
@@ -166,6 +167,7 @@ public class DocumentController {
     }
 
     @GetMapping("/{id}/versions")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','CLIENT')")
     @Transactional(readOnly = true)
     public ApiResponse<List<DocumentVersionDto>> versions(@PathVariable UUID id) {
         Document doc = documentRepository.findById(id)
@@ -204,6 +206,7 @@ public class DocumentController {
     }
 
     @GetMapping("/{id}/download")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','CLIENT')")
     @Transactional(readOnly = true)
     public ResponseEntity<Resource> download(@PathVariable UUID id, @RequestParam(required = false) Integer version) {
         Document doc = documentRepository.findById(id)
@@ -230,7 +233,10 @@ public class DocumentController {
     }
 
     private boolean canReadDocument(Document doc) {
-        if (SecurityUtils.isSuperAdmin()) {
+        if (SecurityUtils.isSuperAdmin() || SecurityUtils.isManager()) {
+            if ("RESTRICTED".equals(doc.getAccessScope())) {
+                return SecurityUtils.isSuperAdmin() || SecurityUtils.currentUserId().equals(doc.getUploadedById());
+            }
             return true;
         }
         if (SecurityUtils.isClient()) {
@@ -250,10 +256,7 @@ public class DocumentController {
             }
             return false;
         }
-        if ("RESTRICTED".equals(doc.getAccessScope())) {
-            return SecurityUtils.currentUserId().equals(doc.getUploadedById());
-        }
-        return true;
+        return false;
     }
 
     private DocumentDto toDto(Document d, Map<UUID, String> userNames) {
