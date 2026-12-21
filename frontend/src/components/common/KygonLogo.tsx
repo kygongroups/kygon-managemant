@@ -35,8 +35,8 @@ export const KygonLogo: React.FC<KygonLogoProps> = ({
         className={cn(
           'w-auto object-contain transition-all',
           isLg
-            ? 'h-14 sm:h-16 dark:rounded-xl dark:bg-white/95 dark:px-3 dark:py-1.5'
-            : 'h-9 dark:rounded-lg dark:bg-white/95 dark:px-2 dark:py-1'
+            ? 'h-16 max-w-full sm:h-24 dark:rounded-2xl dark:bg-white/95 dark:px-4 dark:py-2'
+            : 'h-11 max-w-[184px] dark:rounded-lg dark:bg-white/95 dark:px-2 dark:py-1'
         )}
       />
     </div>

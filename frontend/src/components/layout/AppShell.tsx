@@ -131,10 +131,15 @@ export const AppShell: React.FC = () => {
       <aside
         className={cn(
           'hidden lg:flex flex-col border-r border-[#E5E7EB] bg-white transition-all duration-200 dark:border-[#2E3038] dark:bg-[#1D1E22] no-print',
-          collapsed ? 'w-[72px]' : 'w-64'
+          collapsed ? 'w-[76px]' : 'w-64'
         )}
       >
-        <div className="flex h-16 items-center justify-between border-b border-[#E5E7EB] px-4 dark:border-[#2E3038]">
+        <div
+          className={cn(
+            'flex h-16 items-center border-b border-[#E5E7EB] dark:border-[#2E3038]',
+            collapsed ? 'justify-center gap-1 px-2' : 'justify-between px-4'
+          )}
+        >
           <KygonLogo collapsed={collapsed} />
           <button
             onClick={() => setCollapsed((c) => !c)}
