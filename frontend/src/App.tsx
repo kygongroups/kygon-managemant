@@ -12,7 +12,9 @@ import { EmployeesPage } from '@/modules/employees/EmployeesPage';
 import { EmployeeDetailPage } from '@/modules/employees/EmployeeDetailPage';
 import { DepartmentsPage } from '@/modules/departments/DepartmentsPage';
 import { ProjectsPage } from '@/modules/projects/ProjectsPage';
+import { MyProjectsPage } from '@/modules/projects/MyProjectsPage';
 import { ProjectDetailPage } from '@/modules/projects/ProjectDetailPage';
+import { ClientInterestPage } from '@/modules/clients/ClientInterestPage';
 import { TasksPage } from '@/modules/tasks/TasksPage';
 import { OwnerTaskPaymentsPage } from '@/modules/tasks/OwnerTaskPaymentsPage';
 import { ClientsPage } from '@/modules/clients/ClientsPage';
@@ -65,11 +67,13 @@ export function App() {
                       <Route path="/hr" element={<HrAttendancePage />} />
                       <Route path="/work-reports" element={<WorkReportsPage />} />
                       <Route path="/crm" element={<CrmPage />} />
+                      <Route path="/client-interest" element={<ClientInterestPage />} />
                       <Route path="/reports" element={<AnalyticsReportsPage />} />
                     </Route>
 
                     <Route element={<ProtectedRoute allowedRoles={['SUPER_ADMIN', 'MANAGER', 'CLIENT']} />}>
                       <Route path="/projects" element={<ProjectsPage />} />
+                      <Route path="/my-project" element={<MyProjectsPage />} />
                       <Route path="/projects/:id" element={<ProjectDetailPage />} />
                       <Route path="/documents" element={<DocumentsPage />} />
                       <Route path="/clients" element={<ClientsPage />} />
