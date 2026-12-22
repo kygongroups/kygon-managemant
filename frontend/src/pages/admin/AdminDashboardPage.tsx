@@ -2,14 +2,12 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import {
   Users,
-  Building2,
   FolderKanban,
   IndianRupee,
   TrendingUp,
   Wallet,
   Receipt,
-  CheckCircle2,
-  CalendarCheck,
+  AlertCircle,
   Clock,
 } from 'lucide-react';
 import {
@@ -98,35 +96,40 @@ export const AdminDashboardPage: React.FC<{ data: Record<string, any> }> = ({ da
         />
       </div>
 
-      {/* Secondary KPI Strip */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Secondary KPI Strip — Client Pending Financial Summary */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
-          label="Outstanding Invoices"
-          value={formatCurrency(m.outstandingInvoices ?? 0)}
-          subtext={`This mo expenses: ${formatCurrency(m.monthlyExpenses ?? 0)}`}
+          label="Client Pending Payments"
+          value={formatCurrency(m.clientPendingPayments ?? 0)}
+          subtext={
+            Number(m.clientPendingCount ?? 0) > 0
+              ? `Pending from ${m.clientPendingCount} client${Number(m.clientPendingCount) === 1 ? '' : 's'} (agreements − paid)`
+              : 'All client agreements fully paid'
+          }
+          icon={<Clock className="h-5 w-5" />}
+          accent={Number(m.clientPendingPayments ?? 0) > 0 ? 'orange' : 'green'}
+        />
+        <StatCard
+          label="Completed Project Pending Payments"
+          value={formatCurrency(m.completedProjectPendingPayments ?? 0)}
+          subtext={
+            Number(m.completedProjectPendingCount ?? 0) > 0
+              ? `${m.completedProjectPendingCount} completed project${Number(m.completedProjectPendingCount) === 1 ? '' : 's'} across ${m.completedProjectPendingClientCount ?? 0} client${Number(m.completedProjectPendingClientCount ?? 0) === 1 ? '' : 's'}`
+              : 'No pending dues on completed projects'
+          }
+          icon={<AlertCircle className="h-5 w-5" />}
+          accent={Number(m.completedProjectPendingPayments ?? 0) > 0 ? 'red' : 'green'}
+        />
+        <StatCard
+          label="Total Outstanding Client Amount"
+          value={formatCurrency(m.totalOutstandingClientAmount ?? 0)}
+          subtext={
+            Number(m.totalOutstandingClientCount ?? 0) > 0
+              ? `Combined pending across ${m.totalOutstandingClientCount} client${Number(m.totalOutstandingClientCount) === 1 ? '' : 's'}`
+              : 'No outstanding client balances'
+          }
           icon={<Receipt className="h-5 w-5" />}
-          accent="orange"
-        />
-        <StatCard
-          label="Task Completion Rate"
-          value={`${m.taskCompletionRate ?? 0}%`}
-          subtext="Across all active & completed tasks"
-          icon={<CheckCircle2 className="h-5 w-5" />}
-          accent="green"
-        />
-        <StatCard
-          label="Attendance Today"
-          value={m.presentToday ?? 0}
-          subtext="Checked-in employees today"
-          icon={<CalendarCheck className="h-5 w-5" />}
-          accent="red"
-        />
-        <StatCard
-          label="Pending Leave Requests"
-          value={m.pendingLeaveApprovals ?? 0}
-          subtext="Awaiting HR / Manager approval"
-          icon={<Building2 className="h-5 w-5" />}
-          accent="orange"
+          accent={Number(m.totalOutstandingClientAmount ?? 0) > 0 ? 'orange' : 'green'}
         />
       </div>
 

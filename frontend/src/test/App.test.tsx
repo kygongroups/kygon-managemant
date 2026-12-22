@@ -357,6 +357,13 @@ describe('Kygon Frontend Core UI & Security', () => {
             totalExpenses: 30000,
             totalRevenue: 100000,
             outstandingInvoices: 15000,
+            clientPendingPayments: 69000,
+            clientPendingCount: 2,
+            completedProjectPendingPayments: 58000,
+            completedProjectPendingClientCount: 1,
+            completedProjectPendingCount: 1,
+            totalOutstandingClientAmount: 69000,
+            totalOutstandingClientCount: 2,
             taskCompletionRate: 78,
             presentToday: 10,
             pendingLeaveApprovals: 2,
@@ -386,8 +393,15 @@ describe('Kygon Frontend Core UI & Security', () => {
     expect(screen.getByText(/After Budgets \(₹80,000\.00\) & Expenses \(₹30,000\.00\)/)).toBeInTheDocument();
     expect(screen.getByText('Total Client Pay')).toBeInTheDocument();
     expect(screen.getByText('₹2,10,000.00')).toBeInTheDocument();
-    expect(screen.getByText('Outstanding Invoices')).toBeInTheDocument();
-    expect(screen.getByText('Task Completion Rate')).toBeInTheDocument();
+    expect(screen.getByText('Client Pending Payments')).toBeInTheDocument();
+    expect(screen.getByText('Completed Project Pending Payments')).toBeInTheDocument();
+    expect(screen.getByText('Total Outstanding Client Amount')).toBeInTheDocument();
+    expect(screen.getByText('₹58,000.00')).toBeInTheDocument();
+    expect(screen.getAllByText('₹69,000.00')).toHaveLength(2);
+    expect(screen.queryByText('Outstanding Invoices')).not.toBeInTheDocument();
+    expect(screen.queryByText('Task Completion Rate')).not.toBeInTheDocument();
+    expect(screen.queryByText('Attendance Today')).not.toBeInTheDocument();
+    expect(screen.queryByText('Pending Leave Requests')).not.toBeInTheDocument();
   });
 
   it('renders OwnerTaskPaymentsPage with assigned tasks, submissions, and payment statuses', async () => {
@@ -598,6 +612,13 @@ describe('Kygon Frontend Core UI & Security', () => {
             totalExpenses: 30000,
             totalRevenue: 100000,
             outstandingInvoices: 15000,
+            clientPendingPayments: 69000,
+            clientPendingCount: 2,
+            completedProjectPendingPayments: 58000,
+            completedProjectPendingClientCount: 1,
+            completedProjectPendingCount: 1,
+            totalOutstandingClientAmount: 69000,
+            totalOutstandingClientCount: 2,
             taskCompletionRate: 78,
             presentToday: 10,
             pendingLeaveApprovals: 2,
@@ -627,8 +648,15 @@ describe('Kygon Frontend Core UI & Security', () => {
     expect(screen.getByText(/After Budgets \(₹80,000\.00\) & Expenses \(₹30,000\.00\)/)).toBeInTheDocument();
     expect(screen.getByText('Total Client Pay')).toBeInTheDocument();
     expect(screen.getByText('₹2,10,000.00')).toBeInTheDocument();
-    expect(screen.getByText('Outstanding Invoices')).toBeInTheDocument();
-    expect(screen.getByText('Task Completion Rate')).toBeInTheDocument();
+    expect(screen.getByText('Client Pending Payments')).toBeInTheDocument();
+    expect(screen.getByText('Completed Project Pending Payments')).toBeInTheDocument();
+    expect(screen.getByText('Total Outstanding Client Amount')).toBeInTheDocument();
+    expect(screen.getByText('₹58,000.00')).toBeInTheDocument();
+    expect(screen.getAllByText('₹69,000.00')).toHaveLength(2);
+    expect(screen.queryByText('Outstanding Invoices')).not.toBeInTheDocument();
+    expect(screen.queryByText('Task Completion Rate')).not.toBeInTheDocument();
+    expect(screen.queryByText('Attendance Today')).not.toBeInTheDocument();
+    expect(screen.queryByText('Pending Leave Requests')).not.toBeInTheDocument();
   });
 
   it('renders OwnerTaskPaymentsPage with assigned tasks, submissions, and payment statuses', async () => {

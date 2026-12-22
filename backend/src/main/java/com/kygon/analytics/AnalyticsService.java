@@ -18,6 +18,7 @@ import com.kygon.employee.EmployeeRepository;
 import com.kygon.exception.BusinessException;
 import com.kygon.finance.Expense;
 import com.kygon.finance.ExpenseRepository;
+import com.kygon.finance.FinanceService;
 import com.kygon.finance.Invoice;
 import com.kygon.finance.InvoiceRepository;
 import com.kygon.finance.Payment;
@@ -56,6 +57,7 @@ import java.time.format.TextStyle;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -77,6 +79,7 @@ public class AnalyticsService {
     private final TaskAssigneeRepository taskAssigneeRepository;
     private final EmployeeTaskPaymentRepository employeeTaskPaymentRepository;
     private final ClientRepository clientRepository;
+    private final FinanceService financeService;
     private final LeadRepository leadRepository;
     private final InvoiceRepository invoiceRepository;
     private final PaymentRepository paymentRepository;
@@ -175,6 +178,72 @@ public class AnalyticsService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
 
+        Map<UUID, FinanceService.ClientFinancialMetrics> clientMetricsMap = financeService.computeMetricsForAllClients();
+        Set<UUID> activeClientIds = clients.stream().map(Client::getId).collect(Collectors.toSet());
+
+        Map<UUID, BigDecimal> unpaidInvoicesByClient = new HashMap<>();
+        BigDecimal orphanInvoicePending = BigDecimal.ZERO;
+        for (Invoice inv : invoices) {
+            BigDecimal out = inv.getOutstandingAmount() != null ? inv.getOutstandingAmount() : BigDecimal.ZERO;
+            if (out.compareTo(BigDecimal.ZERO) > 0) {
+                if (inv.getClientId() != null && activeClientIds.contains(inv.getClientId())) {
+                    unpaidInvoicesByClient.merge(inv.getClientId(), out, BigDecimal::add);
+                } else {
+                    orphanInvoicePending = orphanInvoicePending.add(out);
+                }
+            }
+        }
+
+        Set<UUID> completedProjectClientIds = projects.stream()
+                .filter(p -> "COMPLETED".equalsIgnoreCase(p.getStatus()) && p.getClientId() != null)
+                .map(Project::getClientId)
+                .collect(Collectors.toSet());
+
+        BigDecimal clientPendingPayments = BigDecimal.ZERO;
+        long clientPendingCount = 0;
+        BigDecimal completedProjectPendingPayments = BigDecimal.ZERO;
+        long completedProjectPendingClientCount = 0;
+        Set<UUID> completedPendingClientIds = new HashSet<>();
+        BigDecimal totalOutstandingClientAmount = orphanInvoicePending;
+        long totalOutstandingClientCount = 0;
+
+        for (Client c : clients) {
+            FinanceService.ClientFinancialMetrics cm = clientMetricsMap.get(c.getId());
+            BigDecimal agreementPending = cm != null && cm.getRemainingBalance() != null
+                    ? cm.getRemainingBalance().max(BigDecimal.ZERO)
+                    : BigDecimal.ZERO;
+            BigDecimal invoicePending = unpaidInvoicesByClient.getOrDefault(c.getId(), BigDecimal.ZERO);
+            BigDecimal combinedPending = agreementPending.max(invoicePending);
+
+            clientPendingPayments = clientPendingPayments.add(agreementPending);
+            if (agreementPending.compareTo(BigDecimal.ZERO) > 0) {
+                clientPendingCount++;
+            }
+
+            if (completedProjectClientIds.contains(c.getId())) {
+                completedProjectPendingPayments = completedProjectPendingPayments.add(combinedPending);
+                if (combinedPending.compareTo(BigDecimal.ZERO) > 0) {
+                    completedProjectPendingClientCount++;
+                    completedPendingClientIds.add(c.getId());
+                }
+            }
+
+            totalOutstandingClientAmount = totalOutstandingClientAmount.add(combinedPending);
+            if (combinedPending.compareTo(BigDecimal.ZERO) > 0) {
+                totalOutstandingClientCount++;
+            }
+        }
+
+        long completedProjectPendingCount = projects.stream()
+                .filter(p -> "COMPLETED".equalsIgnoreCase(p.getStatus())
+                        && p.getClientId() != null
+                        && completedPendingClientIds.contains(p.getClientId()))
+                .count();
+
+        clientPendingPayments = clientPendingPayments.setScale(2, RoundingMode.HALF_UP);
+        completedProjectPendingPayments = completedProjectPendingPayments.setScale(2, RoundingMode.HALF_UP);
+        totalOutstandingClientAmount = totalOutstandingClientAmount.setScale(2, RoundingMode.HALF_UP);
+
         long completedTasks = tasks.stream().filter(t -> "COMPLETED".equals(t.getStatus())).count();
         int taskCompletionRate = tasks.isEmpty() ? 0 : (int) Math.round((completedTasks * 100.0) / tasks.size());
 
@@ -223,6 +292,13 @@ public class AnalyticsService {
                 Map.entry("totalExpenses", totalExpenses),
                 Map.entry("totalRevenue", totalRevenue),
                 Map.entry("outstandingInvoices", outstandingInvoices),
+                Map.entry("clientPendingPayments", clientPendingPayments),
+                Map.entry("clientPendingCount", clientPendingCount),
+                Map.entry("completedProjectPendingPayments", completedProjectPendingPayments),
+                Map.entry("completedProjectPendingClientCount", completedProjectPendingClientCount),
+                Map.entry("completedProjectPendingCount", completedProjectPendingCount),
+                Map.entry("totalOutstandingClientAmount", totalOutstandingClientAmount),
+                Map.entry("totalOutstandingClientCount", totalOutstandingClientCount),
                 Map.entry("taskCompletionRate", taskCompletionRate),
                 Map.entry("presentToday", todayAttendance.size()),
                 Map.entry("pendingLeaveApprovals", leaveRequestRepository.countByStatus("PENDING"))

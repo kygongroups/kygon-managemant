@@ -507,6 +507,9 @@ class KygonApplicationIntegrationTest {
         BigDecimal beforeRevenue = before.path("totalRevenue").decimalValue();
         BigDecimal beforeMonthlyAvg = before.path("monthlyRevenueAvg").decimalValue();
         long beforeMonths = before.path("revenueMonthCount").asLong();
+        BigDecimal beforeClientPending = before.path("clientPendingPayments").decimalValue();
+        BigDecimal beforeCompletedPending = before.path("completedProjectPendingPayments").decimalValue();
+        BigDecimal beforeTotalOutstanding = before.path("totalOutstandingClientAmount").decimalValue();
 
         assertThat(beforeEmployees).isGreaterThanOrEqualTo(3L);
         assertThat(beforeProjects).isGreaterThanOrEqualTo(1L);
@@ -539,7 +542,7 @@ class KygonApplicationIntegrationTest {
                                 {
                                   "name": "Delta Platform Rollout",
                                   "clientId": "%s",
-                                  "status": "PLANNING",
+                                  "status": "COMPLETED",
                                   "budget": 20000
                                 }
                                 """.formatted(clientId)))
@@ -591,6 +594,13 @@ class KygonApplicationIntegrationTest {
                 .isEqualByComparingTo(beforeRevenue.add(new BigDecimal("25000.00")));
         assertThat(after.path("monthlyRevenueAvg").decimalValue().setScale(2, RoundingMode.HALF_UP))
                 .isEqualByComparingTo(afterClientPay.divide(BigDecimal.valueOf(afterMonths), 2, RoundingMode.HALF_UP));
+        // Delta Systems: agreed 80000 - paid 50000 = 30000 pending on a COMPLETED project
+        assertThat(after.path("clientPendingPayments").decimalValue().setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(beforeClientPending.add(new BigDecimal("30000.00")));
+        assertThat(after.path("completedProjectPendingPayments").decimalValue().setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(beforeCompletedPending.add(new BigDecimal("30000.00")));
+        assertThat(after.path("totalOutstandingClientAmount").decimalValue().setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(beforeTotalOutstanding.add(new BigDecimal("30000.00")));
     }
 
     @Test
