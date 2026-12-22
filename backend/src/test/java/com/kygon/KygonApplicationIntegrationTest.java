@@ -624,6 +624,13 @@ class KygonApplicationIntegrationTest {
         Tokens manager = login("manager@kygon.com", "Kygon@2026");
         Tokens employeeA = login("employee@kygon.com", "Kygon@2026");
 
+        MvcResult beforeOwnerPayRes = mockMvc.perform(get("/api/v1/tasks/owner/payments")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        BigDecimal beforeOwnerPaid = objectMapper.readTree(beforeOwnerPayRes.getResponse().getContentAsString())
+                .path("data").path("totalPaidValue").decimalValue();
+
         // Owner creates a second employee account with individual login credentials
         MvcResult bobEmpRes = mockMvc.perform(post("/api/v1/employees")
                         .header("Authorization", "Bearer " + admin.accessToken())
@@ -823,9 +830,14 @@ class KygonApplicationIntegrationTest {
                 .andExpect(jsonPath("$.data.payments[0].status").value("PAID"))
                 .andExpect(jsonPath("$.data.payments[0].paymentReference").value("UTR-2000-BOB"));
 
-        mockMvc.perform(get("/api/v1/tasks/owner/payments").header("Authorization", "Bearer " + admin.accessToken()))
+        MvcResult afterOwnerPayRes = mockMvc.perform(get("/api/v1/tasks/owner/payments")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalPaidValue").value(2000.0));
+                .andReturn();
+        BigDecimal afterOwnerPaid = objectMapper.readTree(afterOwnerPayRes.getResponse().getContentAsString())
+                .path("data").path("totalPaidValue").decimalValue();
+        assertThat(afterOwnerPaid.setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(beforeOwnerPaid.add(new BigDecimal("2000.00")));
     }
 
     @Test
@@ -1159,6 +1171,104 @@ class KygonApplicationIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"content\": \"Unauthorized comment\"}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void managerDashboardComputesTotalTasksCompletedAndPersonalTaskEarnings() throws Exception {
+        Tokens admin = login("admin@kygon.com", "Kygon@2026");
+        Tokens manager = login("manager@kygon.com", "Kygon@2026");
+
+        MvcResult beforeRes = mockMvc.perform(get("/api/v1/analytics/dashboard")
+                        .header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode before = objectMapper.readTree(beforeRes.getResponse().getContentAsString())
+                .path("data").path("metrics");
+        long beforeCompleted = before.path("totalTasksCompleted").asLong();
+        long beforeMyCompleted = before.path("myCompletedTasks").asLong();
+        BigDecimal beforeEarned = before.path("totalEarned").decimalValue();
+        BigDecimal beforePaid = before.path("paidAmount").decimalValue();
+        BigDecimal beforePendingPayout = before.path("approvedPayableAmount").decimalValue();
+
+        // Admin assigns two paid tasks directly to Manager (KYG-002 = 77777777-7777-7777-7777-777777777702)
+        MvcResult t1Res = mockMvc.perform(post("/api/v1/tasks")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Architecture Blueprint Delivery",
+                                  "dueDate": "2027-02-15",
+                                  "taskAmount": 3000,
+                                  "assigneeIds": ["77777777-7777-7777-7777-777777777702"]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        String t1Id = objectMapper.readTree(t1Res.getResponse().getContentAsString()).path("data").path("id").asText();
+
+        MvcResult t2Res = mockMvc.perform(post("/api/v1/tasks")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Release Security Signoff",
+                                  "dueDate": "2027-02-20",
+                                  "taskAmount": 1500,
+                                  "assigneeIds": ["77777777-7777-7777-7777-777777777702"]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        String t2Id = objectMapper.readTree(t2Res.getResponse().getContentAsString()).path("data").path("id").asText();
+
+        // Manager sees own assigned paid tasks on /tasks with their own payment amount
+        mockMvc.perform(get("/api/v1/tasks/" + t1Id).header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.task.taskAmount").value(3000.0));
+
+        // Manager submits both tasks; Owner approves both and marks Task 1 as PAID (Task 2 stays pending payout)
+        mockMvc.perform(post("/api/v1/tasks/" + t1Id + "/submit")
+                        .header("Authorization", "Bearer " + manager.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"submissionNotes\": \"Completed architecture docs\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/tasks/" + t1Id + "/review")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\": \"APPROVE\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(patch("/api/v1/tasks/" + t1Id + "/payment-status")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"PAID\", \"paymentMethod\": \"UPI\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/tasks/" + t2Id + "/submit")
+                        .header("Authorization", "Bearer " + manager.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"submissionNotes\": \"Completed security signoff\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/tasks/" + t2Id + "/review")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\": \"APPROVE\"}"))
+                .andExpect(status().isOk());
+
+        MvcResult afterRes = mockMvc.perform(get("/api/v1/analytics/dashboard")
+                        .header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode after = objectMapper.readTree(afterRes.getResponse().getContentAsString())
+                .path("data").path("metrics");
+
+        assertThat(after.path("totalTasksCompleted").asLong()).isEqualTo(beforeCompleted + 2L);
+        assertThat(after.path("myCompletedTasks").asLong()).isEqualTo(beforeMyCompleted + 2L);
+        assertThat(after.path("paidAmount").decimalValue().setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(beforePaid.add(new BigDecimal("3000.00")));
+        assertThat(after.path("approvedPayableAmount").decimalValue().setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(beforePendingPayout.add(new BigDecimal("1500.00")));
+        assertThat(after.path("totalEarned").decimalValue().setScale(2, RoundingMode.HALF_UP))
+                .isEqualByComparingTo(beforeEarned.add(new BigDecimal("4500.00")));
     }
 }
 

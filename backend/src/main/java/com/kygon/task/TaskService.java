@@ -99,11 +99,14 @@ public class TaskService {
                     .toList();
         } else if (!isAdmin) {
             tasks = tasks.stream().filter(t -> {
+                boolean isAssignedToSelf = currentEmp != null
+                        && taskAssigneeRepository.existsByTaskIdAndEmployeeId(t.getId(), currentEmp.getId());
                 if (t.getProjectId() == null) {
-                    return false;
+                    return isAssignedToSelf;
                 }
                 Project proj = projectMap.get(t.getProjectId());
-                return proj != null && proj.getDeletedAt() == null && projectService.canAccessProject(proj);
+                return proj != null && proj.getDeletedAt() == null
+                        && (projectService.canAccessProject(proj) || isAssignedToSelf);
             }).toList();
         }
 
@@ -139,7 +142,7 @@ public class TaskService {
                     .toList();
         }
 
-        UUID selfEmpId = isEmployeeOnly && currentEmp != null ? currentEmp.getId() : null;
+        UUID selfEmpId = currentEmp != null ? currentEmp.getId() : null;
         return tasks.stream()
                 .map(t -> toDto(t, projectMap, empMap, attachmentCounts, isEmployeeOnly, selfEmpId))
                 .toList();
@@ -191,7 +194,7 @@ public class TaskService {
 
         return TaskDetailDto.builder()
                 .task(toDto(task, projectMap, empMap, attachmentCounts, isEmployeeOnly,
-                        isEmployeeOnly && currentEmp != null ? currentEmp.getId() : null))
+                        currentEmp != null ? currentEmp.getId() : null))
                 .comments(comments)
                 .attachments(attachments)
                 .history(history)
@@ -866,7 +869,7 @@ public class TaskService {
 
     private TaskDto toSingleDto(Task t) {
         boolean isEmployeeOnly = !SecurityUtils.isSuperAdmin() && !SecurityUtils.isManager();
-        Employee currentEmp = isEmployeeOnly
+        Employee currentEmp = !SecurityUtils.isSuperAdmin()
                 ? employeeRepository.findByUserIdAndDeletedAtIsNull(SecurityUtils.currentUserId()).orElse(null)
                 : null;
         Map<UUID, Project> projectMap = projectRepository.findAll().stream().collect(Collectors.toMap(Project::getId, p -> p));
@@ -878,7 +881,10 @@ public class TaskService {
     private TaskDto toDto(Task t, Map<UUID, Project> projectMap, Map<UUID, Employee> empMap,
                           Map<UUID, Long> attachmentCounts, boolean isEmployeeOnly, UUID selfEmpId) {
         Project project = t.getProjectId() != null ? projectMap.get(t.getProjectId()) : null;
-        List<AssigneeDto> assignees = taskAssigneeRepository.findAllByTaskId(t.getId()).stream()
+        List<TaskAssignee> rawAssignees = taskAssigneeRepository.findAllByTaskId(t.getId());
+        boolean isSelfAssignee = selfEmpId != null && rawAssignees.stream()
+                .anyMatch(ta -> selfEmpId.equals(ta.getEmployeeId()));
+        List<AssigneeDto> assignees = rawAssignees.stream()
                 .filter(ta -> !isEmployeeOnly || (selfEmpId != null && selfEmpId.equals(ta.getEmployeeId())))
                 .map(ta -> {
                     Employee e = empMap.get(ta.getEmployeeId());
@@ -891,7 +897,7 @@ public class TaskService {
                 .toList();
         boolean overdue = t.getDueDate() != null && t.getDueDate().isBefore(LocalDate.now()) && !"COMPLETED".equals(t.getStatus());
 
-        boolean hideManagerAmounts = SecurityUtils.isManager() && !SecurityUtils.isSuperAdmin();
+        boolean hideManagerAmounts = SecurityUtils.isManager() && !SecurityUtils.isSuperAdmin() && !isSelfAssignee;
         return TaskDto.builder()
                 .id(t.getId())
                 .projectId(isEmployeeOnly ? null : t.getProjectId())

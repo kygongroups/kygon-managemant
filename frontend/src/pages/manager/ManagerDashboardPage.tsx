@@ -8,11 +8,12 @@ import {
   CalendarCheck,
   ClipboardCheck,
   Clock,
+  Wallet,
 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, PieChart, Pie, Cell, Legend } from 'recharts';
 import { Button, Card, CardHeader, PageHeader, StatCard } from '@/components/ui';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { formatDate, formatDateTime, formatLabel } from '@/utils/format';
+import { formatCurrency, formatDate, formatDateTime, formatLabel } from '@/utils/format';
 
 const COLORS = ['#DC2626', '#252525', '#16A34A', '#D97706', '#6B7280'];
 
@@ -45,14 +46,58 @@ export const ManagerDashboardPage: React.FC<{ data: Record<string, any> }> = ({ 
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Assigned Projects" value={m.assignedProjects ?? 0} icon={<FolderKanban className="h-5 w-5" />} accent="red" />
-        <StatCard label="Team Members" value={m.teamMembers ?? 0} subtext={`${m.teamPresentToday ?? 0} checked in today`} icon={<Users className="h-5 w-5" />} accent="neutral" />
-        <StatCard label="Pending Tasks" value={m.pendingTasks ?? 0} subtext={`${m.completedTasks ?? 0} completed`} icon={<CheckCircle2 className="h-5 w-5" />} accent="green" />
-        <StatCard label="Overdue Tasks" value={m.overdueTasks ?? 0} subtext={`${m.pendingLeaveApprovals ?? 0} leave approvals · ${m.pendingWorkReports ?? 0} reports`} icon={<AlertTriangle className="h-5 w-5" />} accent="orange" />
+        <StatCard
+          label="Total Tasks Completed"
+          value={m.totalTasksCompleted ?? m.completedTasks ?? 0}
+          subtext={`${m.myCompletedTasks ?? 0} personal · ${m.completedTasks ?? 0} team`}
+          icon={<CheckCircle2 className="h-5 w-5" />}
+          accent="green"
+        />
+        <StatCard
+          label="Pending Tasks"
+          value={m.pendingTasks ?? 0}
+          subtext={`${m.myAssignedTasks ?? 0} assigned to me`}
+          icon={<Clock className="h-5 w-5" />}
+          accent="neutral"
+        />
+        <StatCard
+          label="Overdue Tasks"
+          value={m.overdueTasks ?? 0}
+          subtext={`${m.pendingLeaveApprovals ?? 0} leave approvals · ${m.pendingWorkReports ?? 0} reports`}
+          icon={<AlertTriangle className="h-5 w-5" />}
+          accent="orange"
+        />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <StatCard label="Team Attendance Today" value={m.teamPresentToday ?? 0} subtext="Checked-in direct reports & department staff" icon={<CalendarCheck className="h-5 w-5" />} accent="green" />
-        <StatCard label="Pending Reviews & Approvals" value={(m.pendingLeaveApprovals ?? 0) + (m.pendingWorkReports ?? 0)} subtext={`${m.pendingLeaveApprovals ?? 0} leaves · ${m.pendingWorkReports ?? 0} work reports`} icon={<ClipboardCheck className="h-5 w-5" />} accent="red" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label="Team Members"
+          value={m.teamMembers ?? 0}
+          subtext={`${m.teamPresentToday ?? 0} checked in today`}
+          icon={<Users className="h-5 w-5" />}
+          accent="neutral"
+        />
+        <StatCard
+          label="Team Attendance Today"
+          value={m.teamPresentToday ?? 0}
+          subtext="Checked-in direct reports & department staff"
+          icon={<CalendarCheck className="h-5 w-5" />}
+          accent="green"
+        />
+        <StatCard
+          label="Pending Reviews & Approvals"
+          value={(m.pendingLeaveApprovals ?? 0) + (m.pendingWorkReports ?? 0)}
+          subtext={`${m.pendingLeaveApprovals ?? 0} leaves · ${m.pendingWorkReports ?? 0} work reports`}
+          icon={<ClipboardCheck className="h-5 w-5" />}
+          accent="red"
+        />
+        <StatCard
+          label="Total Earned"
+          value={formatCurrency(m.totalEarned ?? 0)}
+          subtext={`Paid: ${formatCurrency(m.paidAmount ?? 0)} · Pending Payout: ${formatCurrency(m.approvedPayableAmount ?? 0)}`}
+          icon={<Wallet className="h-5 w-5" />}
+          accent="green"
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

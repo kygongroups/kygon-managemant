@@ -318,6 +318,7 @@ public class AnalyticsService {
     private Map<String, Object> buildManagerDashboard() {
         LocalDate today = LocalDate.now();
         Employee mgr = employeeRepository.findByUserIdAndDeletedAtIsNull(SecurityUtils.currentUserId()).orElse(null);
+        UUID mgrId = mgr != null ? mgr.getId() : null;
 
         List<Project> assignedProjects = projectRepository.findAllByDeletedAtIsNullOrderByCreatedAtDesc().stream()
                 .filter(projectService::canAccessProject)
@@ -335,11 +336,49 @@ public class AnalyticsService {
                 .filter(t -> t.getProjectId() != null && projectIds.contains(t.getProjectId()))
                 .toList();
 
+        List<Task> myTasks = mgrId == null ? List.of() : taskRepository.findAll().stream()
+                .filter(t -> taskAssigneeRepository.existsByTaskIdAndEmployeeId(t.getId(), mgrId))
+                .toList();
+
+        Map<UUID, Task> distinctTasks = new HashMap<>();
+        for (Task t : tasks) {
+            distinctTasks.put(t.getId(), t);
+        }
+        for (Task t : myTasks) {
+            distinctTasks.put(t.getId(), t);
+        }
+
         long pendingTasks = tasks.stream().filter(t -> !"COMPLETED".equals(t.getStatus())).count();
         long completedTasks = tasks.stream().filter(t -> "COMPLETED".equals(t.getStatus())).count();
+        long myCompletedTasks = myTasks.stream()
+                .filter(t -> "COMPLETED".equals(t.getStatus())
+                        || Set.of("APPROVED", "PAYMENT_PENDING", "PAID").contains(t.getPaymentStatus()))
+                .count();
+        long totalTasksCompleted = distinctTasks.values().stream()
+                .filter(t -> "COMPLETED".equals(t.getStatus())
+                        || Set.of("APPROVED", "PAYMENT_PENDING", "PAID").contains(t.getPaymentStatus()))
+                .count();
         long overdueTasks = tasks.stream()
                 .filter(t -> t.getDueDate() != null && t.getDueDate().isBefore(today) && !"COMPLETED".equals(t.getStatus()))
                 .count();
+
+        List<EmployeeTaskPayment> myPayments = mgrId == null
+                ? List.of()
+                : employeeTaskPaymentRepository.findAllByEmployeeIdOrderByApprovedAtDescCreatedAtDesc(mgrId);
+
+        BigDecimal approvedPayableAmount = myPayments.stream()
+                .filter(p -> Set.of("APPROVED", "PAYMENT_PENDING").contains(p.getStatus()))
+                .map(EmployeeTaskPayment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        BigDecimal paidAmount = myPayments.stream()
+                .filter(p -> "PAID".equals(p.getStatus()))
+                .map(EmployeeTaskPayment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        BigDecimal totalEarned = paidAmount.add(approvedPayableAmount).setScale(2, RoundingMode.HALF_UP);
 
         long teamPresentToday = attendanceRepository.findAllByWorkDate(today).stream()
                 .filter(a -> teamIds.contains(a.getEmployeeId()))
@@ -366,15 +405,22 @@ public class AnalyticsService {
 
         Map<String, Object> result = new HashMap<>();
         result.put("role", "MANAGER");
-        result.put("metrics", Map.of(
-                "assignedProjects", assignedProjects.size(),
-                "teamMembers", teamMembers.size(),
-                "pendingTasks", pendingTasks,
-                "completedTasks", completedTasks,
-                "overdueTasks", overdueTasks,
-                "teamPresentToday", teamPresentToday,
-                "pendingLeaveApprovals", pendingLeaves,
-                "pendingWorkReports", pendingReports
+        result.put("metrics", Map.ofEntries(
+                Map.entry("assignedProjects", assignedProjects.size()),
+                Map.entry("teamMembers", teamMembers.size()),
+                Map.entry("pendingTasks", pendingTasks),
+                Map.entry("completedTasks", completedTasks),
+                Map.entry("totalTasksCompleted", totalTasksCompleted),
+                Map.entry("myAssignedTasks", myTasks.size()),
+                Map.entry("myCompletedTasks", myCompletedTasks),
+                Map.entry("overdueTasks", overdueTasks),
+                Map.entry("teamPresentToday", teamPresentToday),
+                Map.entry("pendingLeaveApprovals", pendingLeaves),
+                Map.entry("pendingWorkReports", pendingReports),
+                Map.entry("totalEarned", totalEarned),
+                Map.entry("paidAmount", paidAmount),
+                Map.entry("approvedPayableAmount", approvedPayableAmount),
+                Map.entry("myPaymentCount", myPayments.size())
         ));
         result.put("charts", Map.of(
                 "projectProgress", projectProgress,

@@ -15,6 +15,7 @@ import { ClientsPage } from '@/modules/clients/ClientsPage';
 import { ProjectsPage } from '@/modules/projects/ProjectsPage';
 import { AppShell } from '@/components/layout/AppShell';
 import { AdminDashboardPage } from '@/pages/admin/AdminDashboardPage';
+import { ManagerDashboardPage } from '@/pages/manager/ManagerDashboardPage';
 import { OwnerTaskPaymentsPage } from '@/modules/tasks/OwnerTaskPaymentsPage';
 import { EmployeeDashboardPage } from '@/pages/employee/EmployeeDashboardPage';
 import { authService } from '@/services/authService';
@@ -1278,6 +1279,55 @@ describe('Kygon Frontend Core UI & Security', () => {
     for (const hidden of ['Departments', 'Client Interest', 'Employees', 'Finance', 'Admin Settings']) {
       expect(screen.queryByText(hidden)).not.toBeInTheDocument();
     }
+  });
+
+  it('renders ManagerDashboardPage with Total Tasks Completed and Total Earned breakdown cards', () => {
+    if (typeof globalThis.ResizeObserver === 'undefined') {
+      globalThis.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+    }
+
+    renderWithProviders(
+      <ManagerDashboardPage
+        data={{
+          role: 'MANAGER',
+          metrics: {
+            assignedProjects: 3,
+            teamMembers: 4,
+            pendingTasks: 2,
+            completedTasks: 5,
+            totalTasksCompleted: 8,
+            myAssignedTasks: 4,
+            myCompletedTasks: 3,
+            overdueTasks: 1,
+            teamPresentToday: 3,
+            pendingLeaveApprovals: 1,
+            pendingWorkReports: 2,
+            totalEarned: 12500,
+            paidAmount: 9000,
+            approvedPayableAmount: 3500,
+          },
+          charts: {
+            projectProgress: [],
+            taskStatus: [],
+          },
+          upcomingDeadlines: [],
+          recentActivities: [],
+        }}
+      />
+    );
+
+    expect(screen.getByText('Total Tasks Completed')).toBeInTheDocument();
+    expect(screen.getByText('8')).toBeInTheDocument();
+    expect(screen.getByText('3 personal · 5 team')).toBeInTheDocument();
+    expect(screen.getByText('Total Earned')).toBeInTheDocument();
+    expect(screen.getByText('₹12,500.00')).toBeInTheDocument();
+    expect(screen.getByText('Paid: ₹9,000.00 · Pending Payout: ₹3,500.00')).toBeInTheDocument();
+    expect(screen.getByText('Assigned Projects')).toBeInTheDocument();
+    expect(screen.getByText('Team Members')).toBeInTheDocument();
   });
 });
 

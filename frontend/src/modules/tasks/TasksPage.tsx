@@ -153,6 +153,17 @@ const AdminManagerTasksView: React.FC = () => {
     onError: (err) => showToast(getErrorMessage(err), 'error'),
   });
 
+  const submitWorkMutation = useMutation({
+    mutationFn: (id: string) => taskService.submitWork(id, {}),
+    onSuccess: () => {
+      showToast('Task submitted for Owner approval & payment', 'success');
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      if (detailTaskId) queryClient.invalidateQueries({ queryKey: ['task-detail', detailTaskId] });
+    },
+    onError: (err) => showToast(getErrorMessage(err), 'error'),
+  });
+
   const openCreate = () => {
     setEditingTask(null);
     setForm({
@@ -332,10 +343,10 @@ const AdminManagerTasksView: React.FC = () => {
                       <p className="mt-1 text-xs text-[#6B7280]">
                         {t.assignees.map((a) => a.fullName).join(', ') || 'Unassigned'}
                       </p>
-                      {isOwner && (t.taskAmount ?? 0) > 0 && (
+                      {(t.taskAmount ?? 0) > 0 && (
                         <div className="mt-1.5 flex items-center justify-between text-[11px]">
                           <span className="font-bold text-[#252525] dark:text-white">{formatCurrency(t.taskAmount ?? 0)}</span>
-                          <StatusBadge value={t.paymentStatus || 'NOT_SUBMITTED'} />
+                          {t.paymentStatus && <StatusBadge value={t.paymentStatus} />}
                         </div>
                       )}
                       <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-[#E5E7EB] dark:border-[#2E3038]">
@@ -412,7 +423,7 @@ const AdminManagerTasksView: React.FC = () => {
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex gap-1.5">
                         <Button variant="ghost" size="sm" onClick={() => setDetailTaskId(t.id)}>Details</Button>
-                        {canCreateOrEdit && (
+                        {canCreateOrEdit && (isOwner || Boolean(t.projectId)) && (
                           <Button variant="secondary" size="sm" onClick={() => openEdit(t)}>Edit</Button>
                         )}
                       </div>
@@ -566,17 +577,32 @@ const AdminManagerTasksView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <StatusBadge value={taskDetail.task.status} />
                 <StatusBadge value={taskDetail.task.priority} />
-                <StatusBadge value={taskDetail.task.paymentStatus || 'NOT_SUBMITTED'} />
+                {taskDetail.task.paymentStatus && (
+                  <StatusBadge value={taskDetail.task.paymentStatus} />
+                )}
               </div>
-              <Select
-                value={taskDetail.task.status}
-                onChange={(e) => statusMutation.mutate({ id: taskDetail.task.id, status: e.target.value })}
-                className="w-44"
-              >
-                {TASK_STATUSES.map((s) => (
-                  <option key={s} value={s}>{formatLabel(s)}</option>
-                ))}
-              </Select>
+              <div className="flex items-center gap-2">
+                {!isOwner &&
+                  taskDetail.task.taskAmount != null &&
+                  !['APPROVED', 'PAYMENT_PENDING', 'PAID'].includes(taskDetail.task.paymentStatus || '') && (
+                    <Button
+                      size="sm"
+                      loading={submitWorkMutation.isPending}
+                      onClick={() => submitWorkMutation.mutate(taskDetail.task.id)}
+                    >
+                      Submit Completed Work
+                    </Button>
+                  )}
+                <Select
+                  value={taskDetail.task.status}
+                  onChange={(e) => statusMutation.mutate({ id: taskDetail.task.id, status: e.target.value })}
+                  className="w-44"
+                >
+                  {TASK_STATUSES.map((s) => (
+                    <option key={s} value={s}>{formatLabel(s)}</option>
+                  ))}
+                </Select>
+              </div>
             </div>
 
             <p className="text-sm text-[#252525] dark:text-gray-200 whitespace-pre-line">
