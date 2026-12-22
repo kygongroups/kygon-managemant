@@ -178,11 +178,13 @@ export const StatCard: React.FC<{
   };
 
   return (
-    <Card className="p-4 hover:border-[#DC2626]/30 transition-colors">
+    <Card className="h-full p-4 hover:border-[#DC2626]/30 transition-colors">
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-[#6B7280] dark:text-gray-400 truncate">{label}</p>
-          <p className="mt-1.5 text-2xl font-bold tracking-tight text-[#252525] dark:text-white">{value}</p>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-medium text-[#6B7280] dark:text-gray-400">{label}</p>
+          <p className="mt-1.5 text-xl font-bold tracking-tight text-[#252525] dark:text-white tabular-nums leading-tight sm:text-2xl break-words">
+            {value}
+          </p>
           {subtext && <p className="mt-1 text-xs text-[#6B7280] dark:text-gray-400">{subtext}</p>}
         </div>
         <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', iconStyles[accent])}>

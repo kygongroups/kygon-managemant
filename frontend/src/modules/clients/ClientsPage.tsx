@@ -228,7 +228,7 @@ export const ClientsPage: React.FC = () => {
       />
 
       {clients.length > 0 && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <StatCard
             label="Agreed Amount"
             value={formatCurrency(totals.agreed)}
@@ -309,18 +309,18 @@ export const ClientsPage: React.FC = () => {
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-xs font-semibold uppercase text-[#6B7280] dark:border-[#2E3038] dark:bg-[#16171B]">
+              <thead className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-[11px] font-semibold uppercase tracking-wide text-[#6B7280] dark:border-[#2E3038] dark:bg-[#16171B]">
                 <tr>
-                  <th className="px-4 py-3">Client</th>
-                  <th className="px-4 py-3">Service & Mobile</th>
-                  <th className="px-4 py-3 text-right">Agreed / Plan</th>
-                  <th className="px-4 py-3 text-right">Received</th>
-                  <th className="px-4 py-3 text-right">Balance</th>
-                  <th className="px-4 py-3 text-right">Cost</th>
-                  <th className="px-4 py-3 text-right">Exp. Profit</th>
-                  <th className="px-4 py-3 text-right">Cash Pos.</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Client</th>
+                  <th className="px-3 py-3 whitespace-nowrap">Service & Mobile</th>
+                  <th className="px-3 py-3 text-right whitespace-nowrap">Agreed / Plan</th>
+                  <th className="px-3 py-3 text-right whitespace-nowrap">Received</th>
+                  <th className="px-3 py-3 text-right whitespace-nowrap">Balance</th>
+                  <th className="px-3 py-3 text-right whitespace-nowrap">Cost</th>
+                  <th className="px-3 py-3 text-right whitespace-nowrap">Exp. Profit</th>
+                  <th className="px-3 py-3 text-right whitespace-nowrap">Cash Pos.</th>
+                  <th className="px-3 py-3 whitespace-nowrap">Status</th>
+                  <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB] dark:divide-[#2E3038]">
@@ -333,11 +333,11 @@ export const ClientsPage: React.FC = () => {
                   const cash = Number(c.realizedCashPosition ?? 0);
 
                   return (
-                    <tr key={c.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#23252C]">
-                      <td className="px-4 py-3">
+                    <tr key={c.id} className="align-middle hover:bg-[#F9FAFB] dark:hover:bg-[#23252C]">
+                      <td className="px-4 py-3 min-w-[155px]">
                         <Link
                           to={`/clients/${c.id}`}
-                          className="block font-semibold text-[#252525] hover:text-[#DC2626] dark:text-white"
+                          className="block font-semibold leading-snug text-[#252525] hover:text-[#DC2626] dark:text-white"
                         >
                           {c.companyName}
                         </Link>
@@ -345,60 +345,60 @@ export const ClientsPage: React.FC = () => {
                           {c.clientName || c.email}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-xs">
+                      <td className="px-3 py-3 text-xs min-w-[135px]">
                         <div className="flex flex-wrap items-center gap-1">
                           {c.serviceType ? (
-                            <span className="inline-flex items-center rounded-md bg-[#FEE2E2]/70 px-2 py-0.5 font-semibold text-[#DC2626]">
+                            <span className="inline-flex items-center whitespace-nowrap rounded-md bg-[#FEE2E2]/70 px-2 py-0.5 font-semibold text-[#DC2626]">
                               {c.serviceType}
                             </span>
                           ) : (
                             <span className="text-[#6B7280]">—</span>
                           )}
                           {c.billingType === 'MONTHLY' && (
-                            <span className="inline-flex items-center rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
+                            <span className="inline-flex items-center whitespace-nowrap rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
                               Monthly Paid
                             </span>
                           )}
                         </div>
-                        <p className="mt-1 text-[#6B7280]">{c.phone || '—'}</p>
+                        <p className="mt-1 whitespace-nowrap text-[#6B7280] tabular-nums">{c.phone || '—'}</p>
                       </td>
-                      <td className="px-4 py-3 text-right text-xs font-semibold text-[#252525] dark:text-white whitespace-nowrap">
+                      <td className="px-3 py-3 text-right text-xs font-semibold text-[#252525] dark:text-white whitespace-nowrap tabular-nums">
                         {c.billingType === 'MONTHLY'
                           ? `${formatCurrency(c.monthlyAmount ?? 0)} / mo`
                           : c.agreedAmount !== undefined && c.agreedAmount !== null
                             ? formatCurrency(agreed)
                             : '—'}
                       </td>
-                      <td className="px-4 py-3 text-right text-xs font-semibold text-emerald-600 whitespace-nowrap">
+                      <td className="px-3 py-3 text-right text-xs font-semibold text-emerald-600 whitespace-nowrap tabular-nums">
                         {formatCurrency(received)}
                       </td>
-                      <td className="px-4 py-3 text-right text-xs font-semibold text-amber-600 whitespace-nowrap">
+                      <td className="px-3 py-3 text-right text-xs font-semibold text-amber-600 whitespace-nowrap tabular-nums">
                         {formatCurrency(balance)}
                       </td>
-                      <td className="px-4 py-3 text-right text-xs font-semibold text-[#DC2626] whitespace-nowrap">
+                      <td className="px-3 py-3 text-right text-xs font-semibold text-[#DC2626] whitespace-nowrap tabular-nums">
                         {formatCurrency(cost)}
                       </td>
                       <td
-                        className={`px-4 py-3 text-right text-xs font-bold whitespace-nowrap ${
+                        className={`px-3 py-3 text-right text-xs font-bold whitespace-nowrap tabular-nums ${
                           profit >= 0 ? 'text-emerald-600' : 'text-[#991B1B]'
                         }`}
                       >
                         {formatCurrency(profit)}
                       </td>
                       <td
-                        className={`px-4 py-3 text-right text-xs font-bold whitespace-nowrap ${
+                        className={`px-3 py-3 text-right text-xs font-bold whitespace-nowrap tabular-nums ${
                           cash >= 0 ? 'text-emerald-600' : 'text-[#991B1B]'
                         }`}
                       >
                         {formatCurrency(cash)}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3 whitespace-nowrap">
                         <StatusBadge value={c.status} />
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-1">
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
                           <Link to={`/clients/${c.id}`}>
-                            <Button variant="ghost" size="sm" title="Full client details & financial ledger">
+                            <Button variant="ghost" size="sm" className="px-2" title="Full client details & financial ledger">
                               <Eye className="h-4 w-4" />
                             </Button>
                           </Link>
@@ -407,6 +407,7 @@ export const ClientsPage: React.FC = () => {
                               <Button
                                 variant="secondary"
                                 size="sm"
+                                className="whitespace-nowrap px-2.5"
                                 title="Record client payment"
                                 onClick={() => setPaymentTarget(c)}
                               >
@@ -415,6 +416,7 @@ export const ClientsPage: React.FC = () => {
                               <Button
                                 variant="secondary"
                                 size="sm"
+                                className="whitespace-nowrap px-2.5"
                                 title="Add project expense"
                                 onClick={() => setExpenseTarget(c)}
                               >
@@ -422,7 +424,7 @@ export const ClientsPage: React.FC = () => {
                               </Button>
                             </>
                           )}
-                          <Button variant="secondary" size="sm" onClick={() => openEdit(c)}>
+                          <Button variant="secondary" size="sm" className="whitespace-nowrap px-2.5" onClick={() => openEdit(c)}>
                             {isClient ? 'Update' : 'Edit'}
                           </Button>
                         </div>

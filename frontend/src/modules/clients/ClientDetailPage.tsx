@@ -179,7 +179,7 @@ export const ClientDetailPage: React.FC = () => {
       />
 
       {/* 6 Primary Financial Metrics + Collection Progress */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
           label={isMonthly ? 'Monthly Fee' : 'Agreed Amount'}
           value={isMonthly ? `${formatCurrency(metrics.monthlyAmount ?? 0)} / mo` : formatCurrency(metrics.agreedAmount)}
