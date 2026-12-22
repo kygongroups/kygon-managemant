@@ -47,7 +47,9 @@ public class ClientInterestController {
             "INTERESTED",
             "FOLLOW_UP_REQUIRED",
             "CONVERTED",
-            "NOT_INTERESTED"
+            "NOT_INTERESTED",
+            "ALREADY_WEBSITE_ACTIVE",
+            "ALREADY_WEBSITE_INACTIVE"
     );
 
     private final ClientInterestRepository interestRepository;

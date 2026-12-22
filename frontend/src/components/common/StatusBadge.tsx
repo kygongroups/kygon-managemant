@@ -11,6 +11,7 @@ const GREEN_STATES = new Set([
   'ACCEPTED',
   'INTERESTED',
   'CONVERTED',
+  'ALREADY_WEBSITE_ACTIVE',
 ]);
 
 const ORANGE_STATES = new Set([
@@ -29,6 +30,7 @@ const ORANGE_STATES = new Set([
   'DISCUSSION',
   'SENT',
   'FOLLOW_UP_REQUIRED',
+  'ALREADY_WEBSITE_INACTIVE',
 ]);
 
 const HIGHLIGHT_RED_STATES = new Set([

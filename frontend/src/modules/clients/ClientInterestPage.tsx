@@ -54,6 +54,8 @@ const STATUS_OPTIONS: Array<{ value: ClientInterestStatus; label: string }> = [
   { value: 'FOLLOW_UP_REQUIRED', label: 'Follow-up Required' },
   { value: 'CONVERTED', label: 'Converted' },
   { value: 'NOT_INTERESTED', label: 'Not Interested' },
+  { value: 'ALREADY_WEBSITE_ACTIVE', label: 'Already Website + Active' },
+  { value: 'ALREADY_WEBSITE_INACTIVE', label: 'Already Website + Inactive' },
 ];
 
 export const ClientInterestPage: React.FC = () => {
