@@ -65,7 +65,8 @@ export const ClientsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const isClient = hasRole('CLIENT');
   const isAdmin = hasRole('SUPER_ADMIN');
-  const canManage = hasRole('SUPER_ADMIN', 'MANAGER');
+  const showFinancials = isAdmin || isClient;
+  const canManage = isAdmin;
 
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -92,6 +93,8 @@ export const ClientsPage: React.FC = () => {
     accountManagerId: '',
     requirements: '',
     status: 'ACTIVE',
+    visibleToManager: false,
+    visibleToEmployee: false,
   });
 
   const { data: clients = [], isLoading, error, refetch } = useQuery({
@@ -126,6 +129,8 @@ export const ClientsPage: React.FC = () => {
         accountManagerId: form.accountManagerId || undefined,
         requirements: form.requirements || undefined,
         status: form.status,
+        visibleToManager: form.visibleToManager,
+        visibleToEmployee: form.visibleToEmployee,
         createPortalUser: false,
       };
       return editing ? clientService.update(editing.id, payload) : clientService.create(payload);
@@ -152,6 +157,16 @@ export const ClientsPage: React.FC = () => {
     onError: (err) => showToast(getErrorMessage(err), 'error'),
   });
 
+  const visibilityMutation = useMutation({
+    mutationFn: ({ id, visibleToManager, visibleToEmployee }: { id: string; visibleToManager?: boolean; visibleToEmployee?: boolean }) =>
+      clientService.updateVisibility(id, { visibleToManager, visibleToEmployee }),
+    onSuccess: () => {
+      showToast('Client visibility updated', 'success');
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+    },
+    onError: (err) => showToast(getErrorMessage(err), 'error'),
+  });
+
   const openCreate = () => {
     setEditing(null);
     setForm({
@@ -170,6 +185,8 @@ export const ClientsPage: React.FC = () => {
       accountManagerId: '',
       requirements: '',
       status: 'ACTIVE',
+      visibleToManager: false,
+      visibleToEmployee: false,
     });
     setModalOpen(true);
   };
@@ -192,6 +209,8 @@ export const ClientsPage: React.FC = () => {
       accountManagerId: c.accountManagerId || '',
       requirements: c.requirements || '',
       status: c.status,
+      visibleToManager: Boolean(c.visibleToManager),
+      visibleToEmployee: Boolean(c.visibleToEmployee),
     });
     setModalOpen(true);
   };
@@ -212,11 +231,19 @@ export const ClientsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={isClient ? 'Company Profile & Financials' : 'Clients & Project Financials'}
+        title={
+          isClient
+            ? 'Company Profile & Financials'
+            : showFinancials
+              ? 'Clients & Project Financials'
+              : 'Shared Clients'
+        }
         subtitle={
           isClient
             ? 'View your account details, project payments, expenses, and requirements.'
-            : 'Track client agreements, payments received, pending balances, project expenses, and profit.'
+            : showFinancials
+              ? 'Track client agreements, payments received, pending balances, project expenses, and visibility.'
+              : 'View client and project details shared by Admin.'
         }
         actions={
           canManage && (
@@ -227,7 +254,7 @@ export const ClientsPage: React.FC = () => {
         }
       />
 
-      {clients.length > 0 && (
+      {showFinancials && clients.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <StatCard
             label="Agreed Amount"
@@ -295,8 +322,12 @@ export const ClientsPage: React.FC = () => {
         <ErrorState message={getErrorMessage(error)} onRetry={() => refetch()} />
       ) : clients.length === 0 ? (
         <EmptyState
-          title="No clients found"
-          description="Register a client or convert a qualified CRM lead."
+          title={showFinancials ? 'No clients found' : 'No shared clients available'}
+          description={
+            showFinancials
+              ? 'Register a client or convert a qualified CRM lead.'
+              : 'Admin has not marked any clients as visible to your role yet.'
+          }
           action={
             canManage ? (
               <Button onClick={openCreate}>
@@ -313,12 +344,19 @@ export const ClientsPage: React.FC = () => {
                 <tr>
                   <th className="px-4 py-3 whitespace-nowrap">Client</th>
                   <th className="px-3 py-3 whitespace-nowrap">Service & Mobile</th>
-                  <th className="px-3 py-3 text-right whitespace-nowrap">Agreed / Plan</th>
-                  <th className="px-3 py-3 text-right whitespace-nowrap">Received</th>
-                  <th className="px-3 py-3 text-right whitespace-nowrap">Balance</th>
-                  <th className="px-3 py-3 text-right whitespace-nowrap">Cost</th>
-                  <th className="px-3 py-3 text-right whitespace-nowrap">Exp. Profit</th>
-                  <th className="px-3 py-3 text-right whitespace-nowrap">Cash Pos.</th>
+                  {!showFinancials && <th className="px-3 py-3 whitespace-nowrap">Work & Industry</th>}
+                  {!showFinancials && <th className="px-3 py-3 whitespace-nowrap">Account Manager</th>}
+                  {showFinancials && (
+                    <>
+                      <th className="px-3 py-3 text-right whitespace-nowrap">Agreed / Plan</th>
+                      <th className="px-3 py-3 text-right whitespace-nowrap">Received</th>
+                      <th className="px-3 py-3 text-right whitespace-nowrap">Balance</th>
+                      <th className="px-3 py-3 text-right whitespace-nowrap">Cost</th>
+                      <th className="px-3 py-3 text-right whitespace-nowrap">Exp. Profit</th>
+                      <th className="px-3 py-3 text-right whitespace-nowrap">Cash Pos.</th>
+                    </>
+                  )}
+                  {isAdmin && <th className="px-3 py-3 whitespace-nowrap">Visibility</th>}
                   <th className="px-3 py-3 whitespace-nowrap">Status</th>
                   <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
                 </tr>
@@ -354,7 +392,7 @@ export const ClientsPage: React.FC = () => {
                           ) : (
                             <span className="text-[#6B7280]">—</span>
                           )}
-                          {c.billingType === 'MONTHLY' && (
+                          {showFinancials && c.billingType === 'MONTHLY' && (
                             <span className="inline-flex items-center whitespace-nowrap rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
                               Monthly Paid
                             </span>
@@ -362,43 +400,98 @@ export const ClientsPage: React.FC = () => {
                         </div>
                         <p className="mt-1 whitespace-nowrap text-[#6B7280] tabular-nums">{c.phone || '—'}</p>
                       </td>
-                      <td className="px-3 py-3 text-right text-xs font-semibold text-[#252525] dark:text-white whitespace-nowrap tabular-nums">
-                        {c.billingType === 'MONTHLY'
-                          ? `${formatCurrency(c.monthlyAmount ?? 0)} / mo`
-                          : c.agreedAmount !== undefined && c.agreedAmount !== null
-                            ? formatCurrency(agreed)
-                            : '—'}
-                      </td>
-                      <td className="px-3 py-3 text-right text-xs font-semibold text-emerald-600 whitespace-nowrap tabular-nums">
-                        {formatCurrency(received)}
-                      </td>
-                      <td className="px-3 py-3 text-right text-xs font-semibold text-amber-600 whitespace-nowrap tabular-nums">
-                        {formatCurrency(balance)}
-                      </td>
-                      <td className="px-3 py-3 text-right text-xs font-semibold text-[#DC2626] whitespace-nowrap tabular-nums">
-                        {formatCurrency(cost)}
-                      </td>
-                      <td
-                        className={`px-3 py-3 text-right text-xs font-bold whitespace-nowrap tabular-nums ${
-                          profit >= 0 ? 'text-emerald-600' : 'text-[#991B1B]'
-                        }`}
-                      >
-                        {formatCurrency(profit)}
-                      </td>
-                      <td
-                        className={`px-3 py-3 text-right text-xs font-bold whitespace-nowrap tabular-nums ${
-                          cash >= 0 ? 'text-emerald-600' : 'text-[#991B1B]'
-                        }`}
-                      >
-                        {formatCurrency(cash)}
-                      </td>
+                      {!showFinancials && (
+                        <td className="px-3 py-3 text-xs text-[#6B7280]">
+                          <p className="font-medium text-[#252525] dark:text-gray-200">{c.clientWork || '—'}</p>
+                          <p>{c.industry || '—'}</p>
+                        </td>
+                      )}
+                      {!showFinancials && (
+                        <td className="px-3 py-3 text-xs text-[#6B7280] whitespace-nowrap">
+                          {c.accountManagerName || 'Unassigned'}
+                        </td>
+                      )}
+                      {showFinancials && (
+                        <>
+                          <td className="px-3 py-3 text-right text-xs font-semibold text-[#252525] dark:text-white whitespace-nowrap tabular-nums">
+                            {c.billingType === 'MONTHLY'
+                              ? `${formatCurrency(c.monthlyAmount ?? 0)} / mo`
+                              : c.agreedAmount !== undefined && c.agreedAmount !== null
+                                ? formatCurrency(agreed)
+                                : '—'}
+                          </td>
+                          <td className="px-3 py-3 text-right text-xs font-semibold text-emerald-600 whitespace-nowrap tabular-nums">
+                            {formatCurrency(received)}
+                          </td>
+                          <td className="px-3 py-3 text-right text-xs font-semibold text-amber-600 whitespace-nowrap tabular-nums">
+                            {formatCurrency(balance)}
+                          </td>
+                          <td className="px-3 py-3 text-right text-xs font-semibold text-[#DC2626] whitespace-nowrap tabular-nums">
+                            {formatCurrency(cost)}
+                          </td>
+                          <td
+                            className={`px-3 py-3 text-right text-xs font-bold whitespace-nowrap tabular-nums ${
+                              profit >= 0 ? 'text-emerald-600' : 'text-[#991B1B]'
+                            }`}
+                          >
+                            {formatCurrency(profit)}
+                          </td>
+                          <td
+                            className={`px-3 py-3 text-right text-xs font-bold whitespace-nowrap tabular-nums ${
+                              cash >= 0 ? 'text-emerald-600' : 'text-[#991B1B]'
+                            }`}
+                          >
+                            {formatCurrency(cash)}
+                          </td>
+                        </>
+                      )}
+                      {isAdmin && (
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              title="Toggle visibility to Manager"
+                              onClick={() =>
+                                visibilityMutation.mutate({
+                                  id: c.id,
+                                  visibleToManager: !c.visibleToManager,
+                                })
+                              }
+                              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold border transition-colors ${
+                                c.visibleToManager
+                                  ? 'border-[#DC2626] bg-[#FEE2E2] text-[#DC2626]'
+                                  : 'border-[#E5E7EB] bg-white text-[#6B7280] hover:border-[#DC2626]/40 dark:border-[#343742] dark:bg-[#16171B]'
+                              }`}
+                            >
+                              Manager
+                            </button>
+                            <button
+                              type="button"
+                              title="Toggle visibility to Employee"
+                              onClick={() =>
+                                visibilityMutation.mutate({
+                                  id: c.id,
+                                  visibleToEmployee: !c.visibleToEmployee,
+                                })
+                              }
+                              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold border transition-colors ${
+                                c.visibleToEmployee
+                                  ? 'border-[#DC2626] bg-[#FEE2E2] text-[#DC2626]'
+                                  : 'border-[#E5E7EB] bg-white text-[#6B7280] hover:border-[#DC2626]/40 dark:border-[#343742] dark:bg-[#16171B]'
+                              }`}
+                            >
+                              Employee
+                            </button>
+                          </div>
+                        </td>
+                      )}
                       <td className="px-3 py-3 whitespace-nowrap">
                         <StatusBadge value={c.status} />
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
                           <Link to={`/clients/${c.id}`}>
-                            <Button variant="ghost" size="sm" className="px-2" title="Full client details & financial ledger">
+                            <Button variant="ghost" size="sm" className="px-2" title="View client and project details">
                               <Eye className="h-4 w-4" />
                             </Button>
                           </Link>
@@ -424,9 +517,11 @@ export const ClientsPage: React.FC = () => {
                               </Button>
                             </>
                           )}
-                          <Button variant="secondary" size="sm" className="whitespace-nowrap px-2.5" onClick={() => openEdit(c)}>
-                            {isClient ? 'Update' : 'Edit'}
-                          </Button>
+                          {(isAdmin || isClient) && (
+                            <Button variant="secondary" size="sm" className="whitespace-nowrap px-2.5" onClick={() => openEdit(c)}>
+                              {isClient ? 'Update' : 'Edit'}
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -456,42 +551,44 @@ export const ClientsPage: React.FC = () => {
                 <StatusBadge value={viewing.status} />
               </div>
               <Link to={`/clients/${viewing.id}`} className="text-xs font-semibold text-[#DC2626] hover:underline">
-                Open Full Financial Ledger →
+                {showFinancials ? 'Open Full Financial Ledger →' : 'Open Client & Projects →'}
               </Link>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 text-xs">
-              <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
-                <p className="text-[#6B7280]">
-                  {viewing.billingType === 'MONTHLY' ? 'Monthly Paid Plan' : 'Agreed Amount'}
-                </p>
-                <p className="mt-0.5 text-sm font-bold">
-                  {viewing.billingType === 'MONTHLY'
-                    ? `${formatCurrency(viewing.monthlyAmount ?? 0)} / mo`
-                    : formatCurrency(viewing.agreedAmount ?? 0)}
-                </p>
+            {showFinancials && (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 text-xs">
+                <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
+                  <p className="text-[#6B7280]">
+                    {viewing.billingType === 'MONTHLY' ? 'Monthly Paid Plan' : 'Agreed Amount'}
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold">
+                    {viewing.billingType === 'MONTHLY'
+                      ? `${formatCurrency(viewing.monthlyAmount ?? 0)} / mo`
+                      : formatCurrency(viewing.agreedAmount ?? 0)}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
+                  <p className="text-[#6B7280]">Amount Received</p>
+                  <p className="mt-0.5 text-sm font-bold text-emerald-600">{formatCurrency(viewing.amountReceived ?? 0)}</p>
+                </div>
+                <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
+                  <p className="text-[#6B7280]">Remaining Balance</p>
+                  <p className="mt-0.5 text-sm font-bold text-amber-600">{formatCurrency(viewing.remainingBalance ?? 0)}</p>
+                </div>
+                <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
+                  <p className="text-[#6B7280]">Total Project Cost</p>
+                  <p className="mt-0.5 text-sm font-bold text-[#DC2626]">{formatCurrency(viewing.totalProjectCost ?? 0)}</p>
+                </div>
+                <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
+                  <p className="text-[#6B7280]">Expected Profit</p>
+                  <p className="mt-0.5 text-sm font-bold">{formatCurrency(viewing.expectedProfit ?? 0)}</p>
+                </div>
+                <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
+                  <p className="text-[#6B7280]">Realized Cash</p>
+                  <p className="mt-0.5 text-sm font-bold">{formatCurrency(viewing.realizedCashPosition ?? 0)}</p>
+                </div>
               </div>
-              <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
-                <p className="text-[#6B7280]">Amount Received</p>
-                <p className="mt-0.5 text-sm font-bold text-emerald-600">{formatCurrency(viewing.amountReceived ?? 0)}</p>
-              </div>
-              <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
-                <p className="text-[#6B7280]">Remaining Balance</p>
-                <p className="mt-0.5 text-sm font-bold text-amber-600">{formatCurrency(viewing.remainingBalance ?? 0)}</p>
-              </div>
-              <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
-                <p className="text-[#6B7280]">Total Project Cost</p>
-                <p className="mt-0.5 text-sm font-bold text-[#DC2626]">{formatCurrency(viewing.totalProjectCost ?? 0)}</p>
-              </div>
-              <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
-                <p className="text-[#6B7280]">Expected Profit</p>
-                <p className="mt-0.5 text-sm font-bold">{formatCurrency(viewing.expectedProfit ?? 0)}</p>
-              </div>
-              <div className="rounded-lg border border-[#E5E7EB] p-2.5 dark:border-[#2E3038]">
-                <p className="text-[#6B7280]">Realized Cash</p>
-                <p className="mt-0.5 text-sm font-bold">{formatCurrency(viewing.realizedCashPosition ?? 0)}</p>
-              </div>
-            </div>
+            )}
 
             <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
               <p className="flex items-center gap-1.5 text-[#252525] dark:text-gray-200">
@@ -514,29 +611,33 @@ export const ClientsPage: React.FC = () => {
               </p>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E7EB] dark:border-[#2E3038]">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  const current = viewing;
-                  setViewing(null);
-                  setContactModalClient(current);
-                }}
-              >
-                <UserPlus className="h-3.5 w-3.5" /> Add Contact
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => {
-                  const current = viewing;
-                  setViewing(null);
-                  openEdit(current);
-                }}
-              >
-                {isClient ? 'Update Requirements' : 'Edit Client'}
-              </Button>
-            </div>
+            {(isAdmin || hasRole('MANAGER') || isClient) && (
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E7EB] dark:border-[#2E3038]">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    const current = viewing;
+                    setViewing(null);
+                    setContactModalClient(current);
+                  }}
+                >
+                  <UserPlus className="h-3.5 w-3.5" /> Add Contact
+                </Button>
+                {(isAdmin || isClient) && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      const current = viewing;
+                      setViewing(null);
+                      openEdit(current);
+                    }}
+                  >
+                    {isClient ? 'Update Requirements' : 'Edit Client'}
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </Modal>
@@ -735,6 +836,34 @@ export const ClientsPage: React.FC = () => {
                   onChange={(e) => setForm({ ...form, address: e.target.value })}
                 />
               </div>
+
+              {isAdmin && (
+                <div className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 dark:border-[#2E3038] dark:bg-[#16171B]">
+                  <p className="text-xs font-semibold text-[#252525] dark:text-white mb-2">
+                    Visibility Access (Non-financial client & project details only)
+                  </p>
+                  <div className="flex flex-wrap gap-5">
+                    <label className="flex items-center gap-2 text-xs font-medium text-[#252525] dark:text-gray-200">
+                      <input
+                        type="checkbox"
+                        checked={form.visibleToManager}
+                        onChange={(e) => setForm({ ...form, visibleToManager: e.target.checked })}
+                        className="accent-[#DC2626]"
+                      />
+                      Visible to Manager
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-medium text-[#252525] dark:text-gray-200">
+                      <input
+                        type="checkbox"
+                        checked={form.visibleToEmployee}
+                        onChange={(e) => setForm({ ...form, visibleToEmployee: e.target.checked })}
+                        className="accent-[#DC2626]"
+                      />
+                      Visible to Employee
+                    </label>
+                  </div>
+                </div>
+              )}
             </>
           )}
 

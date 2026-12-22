@@ -26,6 +26,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -59,12 +60,15 @@ public class ClientController {
     private final FinanceService financeService;
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','CLIENT')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','EMPLOYEE','CLIENT')")
     @Transactional(readOnly = true)
     public ApiResponse<List<ClientDto>> list(@RequestParam(required = false) String search) {
+        boolean includeAmounts = SecurityUtils.isSuperAdmin() || SecurityUtils.isClient();
         Map<UUID, Employee> empMap = employeeRepository.findAll().stream()
                 .collect(Collectors.toMap(Employee::getId, e -> e));
-        Map<UUID, FinanceService.ClientFinancialMetrics> metricsMap = financeService.computeMetricsForAllClients();
+        Map<UUID, FinanceService.ClientFinancialMetrics> metricsMap = includeAmounts
+                ? financeService.computeMetricsForAllClients()
+                : Map.of();
 
         List<Client> clients;
         if (SecurityUtils.isClient()) {
@@ -73,10 +77,13 @@ public class ClientController {
             clients = List.of(self);
         } else if (SecurityUtils.isSuperAdmin()) {
             clients = clientRepository.findAllByDeletedAtIsNullOrderByCreatedAtDesc();
-        } else {
-            Employee mgr = employeeRepository.findByUserIdAndDeletedAtIsNull(SecurityUtils.currentUserId()).orElse(null);
+        } else if (SecurityUtils.isManager()) {
             clients = clientRepository.findAllByDeletedAtIsNullOrderByCreatedAtDesc().stream()
-                    .filter(c -> mgr != null && mgr.getId().equals(c.getAccountManagerId()))
+                    .filter(Client::isVisibleToManager)
+                    .toList();
+        } else {
+            clients = clientRepository.findAllByDeletedAtIsNullOrderByCreatedAtDesc().stream()
+                    .filter(Client::isVisibleToEmployee)
                     .toList();
         }
 
@@ -93,7 +100,9 @@ public class ClientController {
                     .toList();
         }
 
-        return ApiResponse.ok(clients.stream().map(c -> toDto(c, empMap, metricsMap.get(c.getId()))).toList());
+        return ApiResponse.ok(clients.stream()
+                .map(c -> toDto(c, empMap, metricsMap.get(c.getId()), includeAmounts))
+                .toList());
     }
 
     @GetMapping("/me")
@@ -103,23 +112,26 @@ public class ClientController {
         Client self = clientRepository.findByUserIdAndDeletedAtIsNull(SecurityUtils.currentUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("Client profile not found"));
         FinanceService.ClientFinancialMetrics metrics = financeService.getClientFinancialDetails(self.getId()).getMetrics();
-        return ApiResponse.ok(toDto(self, Map.of(), metrics));
+        return ApiResponse.ok(toDto(self, Map.of(), metrics, true));
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','CLIENT')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','EMPLOYEE','CLIENT')")
     @Transactional(readOnly = true)
     public ApiResponse<ClientDto> getById(@PathVariable UUID id) {
         Client client = clientRepository.findById(id)
                 .filter(c -> c.getDeletedAt() == null)
                 .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
         enforceClientAccess(client);
-        FinanceService.ClientFinancialMetrics metrics = financeService.getClientFinancialDetails(id).getMetrics();
-        return ApiResponse.ok(toDto(client, Map.of(), metrics));
+        boolean includeAmounts = SecurityUtils.isSuperAdmin() || SecurityUtils.isClient();
+        FinanceService.ClientFinancialMetrics metrics = includeAmounts
+                ? financeService.getClientFinancialDetails(id).getMetrics()
+                : null;
+        return ApiResponse.ok(toDto(client, Map.of(), metrics, includeAmounts));
     }
 
     @GetMapping("/{id}/financials")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','CLIENT')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','CLIENT')")
     @Transactional(readOnly = true)
     public ApiResponse<FinanceService.ClientFinancialDetailDto> getFinancials(@PathVariable UUID id) {
         Client client = clientRepository.findById(id)
@@ -193,7 +205,13 @@ public class ClientController {
         client.setClientName(request.getClientName() != null ? request.getClientName().trim() : null);
         client.setClientWork(request.getClientWork() != null ? request.getClientWork().trim() : null);
         client.setServiceType(request.getServiceType() != null ? request.getServiceType().trim() : null);
-        applyBillingPlan(client, request);
+        if (SecurityUtils.isSuperAdmin()) {
+            applyBillingPlan(client, request);
+            client.setVisibleToManager(Boolean.TRUE.equals(request.getVisibleToManager()));
+            client.setVisibleToEmployee(Boolean.TRUE.equals(request.getVisibleToEmployee()));
+        } else {
+            client.setVisibleToManager(true);
+        }
         client.setIndustry(request.getIndustry());
         client.setEmail(email);
         client.setPhone(request.getPhone());
@@ -223,8 +241,11 @@ public class ClientController {
         }
 
         auditService.log("CREATE_CLIENT", "CLIENT", saved.getId().toString(), "Registered client " + saved.getCompanyName());
-        FinanceService.ClientFinancialMetrics metrics = financeService.getClientFinancialDetails(saved.getId()).getMetrics();
-        return ApiResponse.ok("Client registered", toDto(saved, Map.of(), metrics));
+        boolean includeAmounts = SecurityUtils.isSuperAdmin();
+        FinanceService.ClientFinancialMetrics metrics = includeAmounts
+                ? financeService.getClientFinancialDetails(saved.getId()).getMetrics()
+                : null;
+        return ApiResponse.ok("Client registered", toDto(saved, Map.of(), metrics, includeAmounts));
     }
 
     @PutMapping("/{id}")
@@ -252,7 +273,15 @@ public class ClientController {
             client.setClientName(request.getClientName() != null ? request.getClientName().trim() : null);
             client.setClientWork(request.getClientWork() != null ? request.getClientWork().trim() : null);
             client.setServiceType(request.getServiceType() != null ? request.getServiceType().trim() : null);
-            applyBillingPlan(client, request);
+            if (SecurityUtils.isSuperAdmin()) {
+                applyBillingPlan(client, request);
+                if (request.getVisibleToManager() != null) {
+                    client.setVisibleToManager(request.getVisibleToManager());
+                }
+                if (request.getVisibleToEmployee() != null) {
+                    client.setVisibleToEmployee(request.getVisibleToEmployee());
+                }
+            }
             client.setIndustry(request.getIndustry());
             client.setEmail(request.getEmail().trim().toLowerCase());
             client.setPhone(request.getPhone());
@@ -267,8 +296,33 @@ public class ClientController {
 
         Client saved = clientRepository.save(client);
         auditService.log("UPDATE_CLIENT", "CLIENT", id.toString(), "Updated client " + saved.getCompanyName());
+        boolean includeAmounts = SecurityUtils.isSuperAdmin() || SecurityUtils.isClient();
+        FinanceService.ClientFinancialMetrics metrics = includeAmounts
+                ? financeService.getClientFinancialDetails(saved.getId()).getMetrics()
+                : null;
+        return ApiResponse.ok("Client updated", toDto(saved, Map.of(), metrics, includeAmounts));
+    }
+
+    @PatchMapping("/{id}/visibility")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @Transactional
+    public ApiResponse<ClientDto> updateVisibility(@PathVariable UUID id, @RequestBody VisibilityRequest request) {
+        Client client = clientRepository.findById(id)
+                .filter(c -> c.getDeletedAt() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
+        if (request.getVisibleToManager() != null) {
+            client.setVisibleToManager(request.getVisibleToManager());
+        }
+        if (request.getVisibleToEmployee() != null) {
+            client.setVisibleToEmployee(request.getVisibleToEmployee());
+        }
+        Client saved = clientRepository.save(client);
+        auditService.log("UPDATE_CLIENT_VISIBILITY", "CLIENT", id.toString(),
+                "Updated visibility for " + saved.getCompanyName()
+                        + " manager=" + saved.isVisibleToManager()
+                        + " employee=" + saved.isVisibleToEmployee());
         FinanceService.ClientFinancialMetrics metrics = financeService.getClientFinancialDetails(saved.getId()).getMetrics();
-        return ApiResponse.ok("Client updated", toDto(saved, Map.of(), metrics));
+        return ApiResponse.ok("Client visibility updated", toDto(saved, Map.of(), metrics, true));
     }
 
     @PostMapping("/{id}/contacts")
@@ -315,13 +369,18 @@ public class ClientController {
             }
             return;
         }
-        Employee mgr = employeeRepository.findByUserIdAndDeletedAtIsNull(SecurityUtils.currentUserId()).orElse(null);
-        if (mgr == null || !mgr.getId().equals(client.getAccountManagerId())) {
-            throw new AccessDeniedException("You do not manage this client");
+        if (SecurityUtils.isManager()) {
+            if (!client.isVisibleToManager()) {
+                throw new AccessDeniedException("This client is not shared with managers");
+            }
+            return;
+        }
+        if (!client.isVisibleToEmployee()) {
+            throw new AccessDeniedException("This client is not shared with employees");
         }
     }
 
-    private ClientDto toDto(Client c, Map<UUID, Employee> empMap, FinanceService.ClientFinancialMetrics metrics) {
+    private ClientDto toDto(Client c, Map<UUID, Employee> empMap, FinanceService.ClientFinancialMetrics metrics, boolean includeAmounts) {
         Employee mgr = null;
         if (c.getAccountManagerId() != null) {
             mgr = empMap.getOrDefault(c.getAccountManagerId(),
@@ -336,17 +395,17 @@ public class ClientController {
                 .clientName(c.getClientName())
                 .clientWork(c.getClientWork())
                 .serviceType(c.getServiceType())
-                .billingType(normalizeBillingType(c.getBillingType()))
-                .monthlyAmount(c.getMonthlyAmount() != null ? c.getMonthlyAmount().setScale(2, RoundingMode.HALF_UP) : null)
-                .agreedAmount(c.getAgreedAmount() != null ? c.getAgreedAmount().setScale(2, RoundingMode.HALF_UP) : null)
-                .currentMonthReceived(metrics != null ? metrics.getCurrentMonthReceived() : zero)
-                .amountReceived(metrics != null ? metrics.getAmountReceived() : zero)
-                .remainingBalance(metrics != null ? metrics.getRemainingBalance() : zero)
-                .totalProjectCost(metrics != null ? metrics.getTotalProjectCost() : zero)
-                .expectedProfit(metrics != null ? metrics.getExpectedProfit() : zero)
-                .realizedCashPosition(metrics != null ? metrics.getRealizedCashPosition() : zero)
-                .paymentCount(metrics != null ? metrics.getPaymentCount() : 0)
-                .expenseCount(metrics != null ? metrics.getExpenseCount() : 0)
+                .billingType(includeAmounts ? normalizeBillingType(c.getBillingType()) : null)
+                .monthlyAmount(includeAmounts && c.getMonthlyAmount() != null ? c.getMonthlyAmount().setScale(2, RoundingMode.HALF_UP) : null)
+                .agreedAmount(includeAmounts && c.getAgreedAmount() != null ? c.getAgreedAmount().setScale(2, RoundingMode.HALF_UP) : null)
+                .currentMonthReceived(includeAmounts ? (metrics != null ? metrics.getCurrentMonthReceived() : zero) : null)
+                .amountReceived(includeAmounts ? (metrics != null ? metrics.getAmountReceived() : zero) : null)
+                .remainingBalance(includeAmounts ? (metrics != null ? metrics.getRemainingBalance() : zero) : null)
+                .totalProjectCost(includeAmounts ? (metrics != null ? metrics.getTotalProjectCost() : zero) : null)
+                .expectedProfit(includeAmounts ? (metrics != null ? metrics.getExpectedProfit() : zero) : null)
+                .realizedCashPosition(includeAmounts ? (metrics != null ? metrics.getRealizedCashPosition() : zero) : null)
+                .paymentCount(includeAmounts && metrics != null ? metrics.getPaymentCount() : 0)
+                .expenseCount(includeAmounts && metrics != null ? metrics.getExpenseCount() : 0)
                 .industry(c.getIndustry())
                 .email(c.getEmail())
                 .phone(c.getPhone())
@@ -357,6 +416,8 @@ public class ClientController {
                 .accountManagerEmail(mgr != null ? mgr.getEmail() : null)
                 .requirements(c.getRequirements())
                 .status(c.getStatus())
+                .visibleToManager(c.isVisibleToManager())
+                .visibleToEmployee(c.isVisibleToEmployee())
                 .contacts(contacts)
                 .createdAt(c.getCreatedAt())
                 .build();
@@ -384,9 +445,17 @@ public class ClientController {
         private UUID accountManagerId;
         private String requirements;
         private String status = "ACTIVE";
+        private Boolean visibleToManager;
+        private Boolean visibleToEmployee;
         private Boolean createPortalUser = false;
         private String contactName;
         private String initialPassword;
+    }
+
+    @Data
+    public static class VisibilityRequest {
+        private Boolean visibleToManager;
+        private Boolean visibleToEmployee;
     }
 
     @Data
@@ -429,6 +498,8 @@ public class ClientController {
         private String accountManagerEmail;
         private String requirements;
         private String status;
+        private boolean visibleToManager;
+        private boolean visibleToEmployee;
         private List<ClientContact> contacts;
         private Instant createdAt;
     }

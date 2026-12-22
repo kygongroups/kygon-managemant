@@ -22,7 +22,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/projects")
-@PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','CLIENT')")
+@PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','EMPLOYEE','CLIENT')")
 @RequiredArgsConstructor
 public class ProjectController {
 
@@ -98,6 +98,7 @@ public class ProjectController {
     }
 
     @PostMapping("/{id}/comments")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','CLIENT')")
     public ApiResponse<ProjectService.ProjectCommentDto> addComment(@PathVariable UUID id,
                                                                     @Valid @RequestBody CommentRequest request) {
         return ApiResponse.ok("Comment posted", projectService.addComment(id, request.getContent()));

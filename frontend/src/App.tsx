@@ -61,30 +61,30 @@ export function App() {
                     </Route>
 
                     <Route element={<ProtectedRoute allowedRoles={['SUPER_ADMIN', 'MANAGER']} />}>
-                      <Route path="/employees" element={<EmployeesPage />} />
-                      <Route path="/employees/:id" element={<EmployeeDetailPage />} />
                       <Route path="/departments" element={<DepartmentsPage />} />
-                      <Route path="/hr" element={<HrAttendancePage />} />
-                      <Route path="/work-reports" element={<WorkReportsPage />} />
-                      <Route path="/crm" element={<CrmPage />} />
                       <Route path="/client-interest" element={<ClientInterestPage />} />
-                      <Route path="/reports" element={<AnalyticsReportsPage />} />
                     </Route>
 
-                    <Route element={<ProtectedRoute allowedRoles={['SUPER_ADMIN', 'MANAGER', 'CLIENT']} />}>
+                    <Route element={<ProtectedRoute allowedRoles={['SUPER_ADMIN', 'MANAGER', 'EMPLOYEE', 'CLIENT']} />}>
                       <Route path="/projects" element={<ProjectsPage />} />
-                      <Route path="/my-project" element={<MyProjectsPage />} />
                       <Route path="/projects/:id" element={<ProjectDetailPage />} />
-                      <Route path="/documents" element={<DocumentsPage />} />
                       <Route path="/clients" element={<ClientsPage />} />
                       <Route path="/clients/:id" element={<ClientDetailPage />} />
                     </Route>
 
                     <Route element={<ProtectedRoute allowedRoles={['SUPER_ADMIN', 'CLIENT']} />}>
+                      <Route path="/my-project" element={<MyProjectsPage />} />
+                      <Route path="/documents" element={<DocumentsPage />} />
                       <Route path="/finance" element={<FinancePage />} />
                     </Route>
 
                     <Route element={<ProtectedRoute allowedRoles={['SUPER_ADMIN']} />}>
+                      <Route path="/employees" element={<EmployeesPage />} />
+                      <Route path="/employees/:id" element={<EmployeeDetailPage />} />
+                      <Route path="/hr" element={<HrAttendancePage />} />
+                      <Route path="/work-reports" element={<WorkReportsPage />} />
+                      <Route path="/crm" element={<CrmPage />} />
+                      <Route path="/reports" element={<AnalyticsReportsPage />} />
                       <Route path="/task-payments" element={<OwnerTaskPaymentsPage />} />
                       <Route path="/settings" element={<AdminSettingsPage />} />
                       <Route path="/audit-logs" element={<AuditLogsPage />} />

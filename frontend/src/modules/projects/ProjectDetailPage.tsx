@@ -15,7 +15,9 @@ export const ProjectDetailPage: React.FC = () => {
   const { hasRole } = useAuth();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
+  const isAdmin = hasRole('SUPER_ADMIN');
   const canManage = hasRole('SUPER_ADMIN', 'MANAGER');
+  const canComment = hasRole('SUPER_ADMIN', 'MANAGER', 'CLIENT');
   const isClient = hasRole('CLIENT');
 
   const [commentText, setCommentText] = useState('');
@@ -104,7 +106,7 @@ export const ProjectDetailPage: React.FC = () => {
         actions={<StatusBadge value={project.status} />}
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+      <div className={`grid grid-cols-1 gap-4 ${isAdmin ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
         <Card className="p-4">
           <p className="text-xs text-[#6B7280]">Progress</p>
           <p className="mt-1 text-2xl font-bold text-[#DC2626]">{project.progressPercent}%</p>
@@ -112,10 +114,12 @@ export const ProjectDetailPage: React.FC = () => {
             <div className="h-full bg-[#DC2626]" style={{ width: `${project.progressPercent}%` }} />
           </div>
         </Card>
-        <Card className="p-4">
-          <p className="text-xs text-[#6B7280]">Budget</p>
-          <p className="mt-1 text-2xl font-bold text-[#252525] dark:text-white">{formatCurrency(project.budget)}</p>
-        </Card>
+        {isAdmin && (
+          <Card className="p-4">
+            <p className="text-xs text-[#6B7280]">Budget</p>
+            <p className="mt-1 text-2xl font-bold text-[#252525] dark:text-white">{formatCurrency(project.budget)}</p>
+          </Card>
+        )}
         <Card className="p-4">
           <p className="text-xs text-[#6B7280]">Department</p>
           <p className="mt-1 text-lg font-semibold text-[#252525] dark:text-white">{project.departmentName || '—'}</p>
@@ -216,22 +220,24 @@ export const ProjectDetailPage: React.FC = () => {
       <Card>
         <CardHeader title="Project Updates & Client Communication" subtitle="Direct communication between Kygon delivery leads and client stakeholders" />
         <div className="p-5 space-y-4">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (commentText.trim()) addCommentMutation.mutate();
-            }}
-            className="flex gap-2"
-          >
-            <Input
-              placeholder="Write a project update, feedback, or question..."
-              value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-            />
-            <Button type="submit" loading={addCommentMutation.isPending} disabled={!commentText.trim()}>
-              <Send className="h-4 w-4" /> Post
-            </Button>
-          </form>
+          {canComment && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (commentText.trim()) addCommentMutation.mutate();
+              }}
+              className="flex gap-2"
+            >
+              <Input
+                placeholder="Write a project update, feedback, or question..."
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+              />
+              <Button type="submit" loading={addCommentMutation.isPending} disabled={!commentText.trim()}>
+                <Send className="h-4 w-4" /> Post
+              </Button>
+            </form>
+          )}
 
           <div className="divide-y divide-[#E5E7EB] dark:divide-[#2E3038]">
             {comments.length === 0 ? (

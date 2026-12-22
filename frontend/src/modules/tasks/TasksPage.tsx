@@ -332,7 +332,7 @@ const AdminManagerTasksView: React.FC = () => {
                       <p className="mt-1 text-xs text-[#6B7280]">
                         {t.assignees.map((a) => a.fullName).join(', ') || 'Unassigned'}
                       </p>
-                      {(t.taskAmount ?? 0) > 0 && (
+                      {isOwner && (t.taskAmount ?? 0) > 0 && (
                         <div className="mt-1.5 flex items-center justify-between text-[11px]">
                           <span className="font-bold text-[#252525] dark:text-white">{formatCurrency(t.taskAmount ?? 0)}</span>
                           <StatusBadge value={t.paymentStatus || 'NOT_SUBMITTED'} />
@@ -368,7 +368,7 @@ const AdminManagerTasksView: React.FC = () => {
                   <th className="px-4 py-3">Task</th>
                   <th className="px-4 py-3">Project</th>
                   <th className="px-4 py-3">Assignees</th>
-                  <th className="px-4 py-3">Amount & Pay</th>
+                  {isOwner && <th className="px-4 py-3">Amount & Pay</th>}
                   <th className="px-4 py-3">Priority</th>
                   <th className="px-4 py-3">Due Date</th>
                   <th className="px-4 py-3">Status</th>
@@ -388,10 +388,12 @@ const AdminManagerTasksView: React.FC = () => {
                     </td>
                     <td className="px-4 py-3 text-xs text-[#6B7280]">{t.projectCode ? `${t.projectCode} — ${t.projectName}` : 'Standalone'}</td>
                     <td className="px-4 py-3 text-xs">{t.assignees.map((a) => a.fullName).join(', ') || '—'}</td>
-                    <td className="px-4 py-3 text-xs">
-                      <div className="font-semibold text-[#252525] dark:text-white">{formatCurrency(t.taskAmount ?? 0)}</div>
-                      <div className="mt-0.5"><StatusBadge value={t.paymentStatus || 'NOT_SUBMITTED'} /></div>
-                    </td>
+                    {isOwner && (
+                      <td className="px-4 py-3 text-xs">
+                        <div className="font-semibold text-[#252525] dark:text-white">{formatCurrency(t.taskAmount ?? 0)}</div>
+                        <div className="mt-0.5"><StatusBadge value={t.paymentStatus || 'NOT_SUBMITTED'} /></div>
+                      </td>
+                    )}
                     <td className="px-4 py-3"><StatusBadge value={t.priority} /></td>
                     <td className={`px-4 py-3 text-xs ${t.overdue ? 'font-bold text-[#991B1B]' : 'text-[#6B7280]'}`}>
                       {formatDate(t.dueDate)} {t.overdue && '(Overdue)'}

@@ -96,6 +96,7 @@ public class ProjectService {
         Map<UUID, String> userNames = userRepository.findAll().stream()
                 .collect(Collectors.toMap(User::getId, User::getFullName));
 
+        boolean includeMemberEmails = SecurityUtils.isSuperAdmin() || SecurityUtils.isManager();
         List<ProjectMemberDto> members = projectMemberRepository.findAllByProjectId(id).stream()
                 .map(pm -> {
                     Employee e = empMap.get(pm.getEmployeeId());
@@ -103,7 +104,7 @@ public class ProjectService {
                             .employeeId(pm.getEmployeeId())
                             .employeeCode(e != null ? e.getEmployeeCode() : null)
                             .fullName(e != null ? e.getFullName() : "Unknown")
-                            .email(e != null ? e.getEmail() : null)
+                            .email(includeMemberEmails && e != null ? e.getEmail() : null)
                             .projectRole(pm.getProjectRole())
                             .assignedAt(pm.getAssignedAt())
                             .build();
@@ -143,6 +144,14 @@ public class ProjectService {
         }
 
         String status = validateStatus(request.getStatus() != null ? request.getStatus() : "PLANNING");
+        if (!SecurityUtils.isSuperAdmin() && request.getClientId() != null) {
+            Client c = clientRepository.findById(request.getClientId())
+                    .filter(cl -> cl.getDeletedAt() == null)
+                    .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
+            if (!c.isVisibleToManager()) {
+                throw new AccessDeniedException("This client is not shared with managers");
+            }
+        }
 
         Project project = new Project();
         project.setCode(code);
@@ -152,7 +161,7 @@ public class ProjectService {
         project.setDepartmentId(request.getDepartmentId());
         project.setProjectManagerId(request.getProjectManagerId());
         project.setStatus(status);
-        project.setBudget(request.getBudget() != null ? request.getBudget() : BigDecimal.ZERO);
+        project.setBudget(SecurityUtils.isSuperAdmin() && request.getBudget() != null ? request.getBudget() : BigDecimal.ZERO);
         project.setProgressPercent(request.getProgressPercent() != null ? request.getProgressPercent() : 0);
         project.setStartDate(request.getStartDate());
         project.setDeadline(request.getDeadline());
@@ -194,7 +203,7 @@ public class ProjectService {
         project.setDepartmentId(request.getDepartmentId());
         project.setProjectManagerId(request.getProjectManagerId());
         project.setStatus(status);
-        if (request.getBudget() != null) {
+        if (SecurityUtils.isSuperAdmin() && request.getBudget() != null) {
             project.setBudget(request.getBudget());
         }
         if (request.getProgressPercent() != null) {
@@ -338,16 +347,28 @@ public class ProjectService {
             Client client = clientRepository.findByUserIdAndDeletedAtIsNull(SecurityUtils.currentUserId()).orElse(null);
             return client != null && client.getId().equals(project.getClientId());
         }
-        Employee emp = employeeRepository.findByUserIdAndDeletedAtIsNull(SecurityUtils.currentUserId()).orElse(null);
-        if (emp == null) {
+        if (SecurityUtils.isManager()) {
+            if (project.getClientId() != null) {
+                Client client = clientRepository.findById(project.getClientId())
+                        .filter(c -> c.getDeletedAt() == null)
+                        .orElse(null);
+                return client != null && client.isVisibleToManager();
+            }
+            Employee emp = employeeRepository.findByUserIdAndDeletedAtIsNull(SecurityUtils.currentUserId()).orElse(null);
+            if (emp == null) {
+                return false;
+            }
+            return emp.getId().equals(project.getProjectManagerId())
+                    || projectMemberRepository.existsByProjectIdAndEmployeeId(project.getId(), emp.getId())
+                    || (emp.getDepartmentId() != null && emp.getDepartmentId().equals(project.getDepartmentId()));
+        }
+        if (project.getClientId() == null) {
             return false;
         }
-        if (emp.getId().equals(project.getProjectManagerId())
-                || projectMemberRepository.existsByProjectIdAndEmployeeId(project.getId(), emp.getId())) {
-            return true;
-        }
-        return SecurityUtils.isManager() && emp.getDepartmentId() != null
-                && emp.getDepartmentId().equals(project.getDepartmentId());
+        Client client = clientRepository.findById(project.getClientId())
+                .filter(c -> c.getDeletedAt() == null)
+                .orElse(null);
+        return client != null && client.isVisibleToEmployee();
     }
 
     public void enforceReadAccess(Project project) {
@@ -360,13 +381,8 @@ public class ProjectService {
         if (SecurityUtils.isSuperAdmin()) {
             return;
         }
-        if (SecurityUtils.isManager()) {
-            Employee emp = employeeRepository.findByUserIdAndDeletedAtIsNull(SecurityUtils.currentUserId()).orElse(null);
-            if (emp != null && (emp.getId().equals(project.getProjectManagerId())
-                    || (emp.getDepartmentId() != null && emp.getDepartmentId().equals(project.getDepartmentId()))
-                    || project.getProjectManagerId() == null)) {
-                return;
-            }
+        if (SecurityUtils.isManager() && canAccessProject(project)) {
+            return;
         }
         throw new AccessDeniedException("You do not have permission to manage this project");
     }
@@ -429,6 +445,7 @@ public class ProjectService {
         String clientName = p.getClientId() != null ? clientRepository.findById(p.getClientId()).map(Client::getCompanyName).orElse(null) : null;
         String deptName = p.getDepartmentId() != null ? departmentRepository.findById(p.getDepartmentId()).map(Department::getName).orElse(null) : null;
         String pmName = p.getProjectManagerId() != null ? employeeRepository.findById(p.getProjectManagerId()).map(Employee::getFullName).orElse(null) : null;
+        boolean includeBudget = SecurityUtils.isSuperAdmin();
         return ProjectDto.builder()
                 .id(p.getId())
                 .code(p.getCode())
@@ -441,7 +458,7 @@ public class ProjectService {
                 .projectManagerId(p.getProjectManagerId())
                 .projectManagerName(pmName)
                 .status(p.getStatus())
-                .budget(p.getBudget())
+                .budget(includeBudget ? p.getBudget() : null)
                 .progressPercent(p.getProgressPercent())
                 .startDate(p.getStartDate())
                 .deadline(p.getDeadline())
@@ -452,6 +469,7 @@ public class ProjectService {
     }
 
     private ProjectDto toDto(Project p, Map<UUID, String> clientNames, Map<UUID, String> deptNames, Map<UUID, String> empNames) {
+        boolean includeBudget = SecurityUtils.isSuperAdmin();
         return ProjectDto.builder()
                 .id(p.getId())
                 .code(p.getCode())
@@ -464,7 +482,7 @@ public class ProjectService {
                 .projectManagerId(p.getProjectManagerId())
                 .projectManagerName(p.getProjectManagerId() != null ? empNames.get(p.getProjectManagerId()) : null)
                 .status(p.getStatus())
-                .budget(p.getBudget())
+                .budget(includeBudget ? p.getBudget() : null)
                 .progressPercent(p.getProgressPercent())
                 .startDate(p.getStartDate())
                 .deadline(p.getDeadline())

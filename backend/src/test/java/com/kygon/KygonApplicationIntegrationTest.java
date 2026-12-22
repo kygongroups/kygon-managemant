@@ -144,6 +144,14 @@ class KygonApplicationIntegrationTest {
         String projectId = objectMapper.readTree(projRes.getResponse().getContentAsString())
                 .path("data").path("id").asText();
 
+        // Grant Manager visibility on Acme Global Corp before Manager assigns task on Acme's project
+        mockMvc.perform(patch("/api/v1/clients/88888888-8888-8888-8888-888888888801/visibility")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibleToManager\": true, \"visibleToEmployee\": false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.visibleToManager").value(true));
+
         String taskPayload = """
                 {
                   "projectId": "%s",
@@ -288,6 +296,13 @@ class KygonApplicationIntegrationTest {
         mockMvc.perform(get("/api/v1/projects/" + proj2Id)
                         .header("Authorization", "Bearer " + client.accessToken()))
                 .andExpect(status().isForbidden());
+
+        // Restore Acme Global Corp visibility back to default false
+        mockMvc.perform(patch("/api/v1/clients/88888888-8888-8888-8888-888888888801/visibility")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibleToManager\": false, \"visibleToEmployee\": false}"))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -641,10 +656,20 @@ class KygonApplicationIntegrationTest {
                 .andExpect(jsonPath("$.data.email").value("bob.worker@kygon.com"));
         mockMvc.perform(get("/api/v1/departments").header("Authorization", "Bearer " + employeeA.accessToken()))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/v1/projects").header("Authorization", "Bearer " + employeeA.accessToken()))
+        mockMvc.perform(get("/api/v1/projects/99999999-9999-9999-9999-999999999901").header("Authorization", "Bearer " + employeeA.accessToken()))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/v1/clients").header("Authorization", "Bearer " + employeeA.accessToken()))
+        mockMvc.perform(get("/api/v1/clients/88888888-8888-8888-8888-888888888801").header("Authorization", "Bearer " + employeeA.accessToken()))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/clients/88888888-8888-8888-8888-888888888801/financials").header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isForbidden());
+        MvcResult empUnsharedProjRes = mockMvc.perform(get("/api/v1/projects").header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(empUnsharedProjRes.getResponse().getContentAsString()).doesNotContain("99999999-9999-9999-9999-999999999901");
+        MvcResult empUnsharedClientsRes = mockMvc.perform(get("/api/v1/clients").header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(empUnsharedClientsRes.getResponse().getContentAsString()).doesNotContain("88888888-8888-8888-8888-888888888801");
         mockMvc.perform(get("/api/v1/finance/summary").header("Authorization", "Bearer " + employeeA.accessToken()))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/documents").header("Authorization", "Bearer " + employeeA.accessToken()))
@@ -892,6 +917,248 @@ class KygonApplicationIntegrationTest {
         double mrr = objectMapper.readTree(summaryRes.getResponse().getContentAsString())
                 .path("data").path("monthlyRecurringTotal").asDouble();
         assertThat(mrr).isGreaterThanOrEqualTo(5000.0);
+    }
+
+    @Test
+    void clientVisibilityControlsAndManagerAmountRedaction() throws Exception {
+        Tokens admin = login("admin@kygon.com", "Kygon@2026");
+        Tokens manager = login("manager@kygon.com", "Kygon@2026");
+        Tokens employee = login("employee@kygon.com", "Kygon@2026");
+
+        // 1. Admin creates shared-candidate and hidden clients (visibility defaults to false/false)
+        MvcResult alphaRes = mockMvc.perform(post("/api/v1/clients")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "companyName": "Alpha Visible Corp",
+                                  "clientName": "Priya Nair",
+                                  "clientWork": "FinTech Platform",
+                                  "serviceType": "SaaS",
+                                  "agreedAmount": 90000,
+                                  "email": "priya@alphavisible.example",
+                                  "createPortalUser": false
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.visibleToManager").value(false))
+                .andExpect(jsonPath("$.data.visibleToEmployee").value(false))
+                .andReturn();
+        String alphaId = objectMapper.readTree(alphaRes.getResponse().getContentAsString()).path("data").path("id").asText();
+
+        MvcResult hiddenRes = mockMvc.perform(post("/api/v1/clients")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "companyName": "Hidden Vault Corp",
+                                  "agreedAmount": 150000,
+                                  "email": "vault@hiddenvault.example",
+                                  "createPortalUser": false
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        String hiddenId = objectMapper.readTree(hiddenRes.getResponse().getContentAsString()).path("data").path("id").asText();
+
+        mockMvc.perform(post("/api/v1/clients/" + alphaId + "/payments")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 20000, \"paymentMethod\": \"BANK_TRANSFER\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/clients/" + alphaId + "/expenses")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"Infra Cost\", \"category\": \"HOSTING\", \"amount\": 5000}"))
+                .andExpect(status().isOk());
+
+        // Create client-linked projects and an internal project with payable task
+        MvcResult alphaProjRes = mockMvc.perform(post("/api/v1/projects")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Alpha Shared Portal",
+                                  "clientId": "%s",
+                                  "projectManagerId": "77777777-7777-7777-7777-777777777702",
+                                  "budget": 45000,
+                                  "status": "IN_PROGRESS"
+                                }
+                                """.formatted(alphaId)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String alphaProjId = objectMapper.readTree(alphaProjRes.getResponse().getContentAsString()).path("data").path("id").asText();
+
+        MvcResult hiddenProjRes = mockMvc.perform(post("/api/v1/projects")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Hidden Vault Portal",
+                                  "clientId": "%s",
+                                  "projectManagerId": "77777777-7777-7777-7777-777777777702",
+                                  "budget": 75000,
+                                  "status": "IN_PROGRESS"
+                                }
+                                """.formatted(hiddenId)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String hiddenProjId = objectMapper.readTree(hiddenProjRes.getResponse().getContentAsString()).path("data").path("id").asText();
+
+        MvcResult internalProjRes = mockMvc.perform(post("/api/v1/projects")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Internal Platform Core",
+                                  "projectManagerId": "77777777-7777-7777-7777-777777777702",
+                                  "budget": 30000,
+                                  "status": "IN_PROGRESS",
+                                  "memberIds": ["77777777-7777-7777-7777-777777777703"]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        String internalProjId = objectMapper.readTree(internalProjRes.getResponse().getContentAsString()).path("data").path("id").asText();
+
+        MvcResult payableTaskRes = mockMvc.perform(post("/api/v1/tasks")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "projectId": "%s",
+                                  "title": "Internal Engine Task",
+                                  "taskAmount": 5000,
+                                  "assigneeIds": ["77777777-7777-7777-7777-777777777703"]
+                                }
+                                """.formatted(internalProjId)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String payableTaskId = objectMapper.readTree(payableTaskRes.getResponse().getContentAsString()).path("data").path("id").asText();
+
+        // 2. When visibility is false/false: Manager & Employee cannot access hidden client or client-linked projects; Manager sees no amounts
+        String mgrClientsBefore = mockMvc.perform(get("/api/v1/clients").header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(mgrClientsBefore).doesNotContain(alphaId).doesNotContain(hiddenId);
+
+        mockMvc.perform(get("/api/v1/clients/" + alphaId).header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/projects/" + alphaProjId).header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/finance/expenses").header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isForbidden());
+
+        MvcResult mgrInternalProjRes = mockMvc.perform(get("/api/v1/projects/" + internalProjId)
+                        .header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode mgrInternalProj = objectMapper.readTree(mgrInternalProjRes.getResponse().getContentAsString()).path("data").path("project");
+        assertThat(mgrInternalProj.path("budget").isNull() || mgrInternalProj.path("budget").isMissingNode()).isTrue();
+
+        MvcResult mgrTaskRes = mockMvc.perform(get("/api/v1/tasks/" + payableTaskId)
+                        .header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode mgrTask = objectMapper.readTree(mgrTaskRes.getResponse().getContentAsString()).path("data");
+        assertThat(mgrTask.path("taskAmount").isNull() || mgrTask.path("taskAmount").isMissingNode()).isTrue();
+        assertThat(mgrTask.path("paymentStatus").isNull() || mgrTask.path("paymentStatus").isMissingNode()).isTrue();
+
+        // Only Admin can toggle client visibility
+        mockMvc.perform(patch("/api/v1/clients/" + alphaId + "/visibility")
+                        .header("Authorization", "Bearer " + manager.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibleToManager\": true}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/v1/clients/" + alphaId + "/visibility")
+                        .header("Authorization", "Bearer " + employee.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibleToEmployee\": true}"))
+                .andExpect(status().isForbidden());
+
+        // 3. Admin grants visibleToManager=true (visibleToEmployee still false)
+        mockMvc.perform(patch("/api/v1/clients/" + alphaId + "/visibility")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibleToManager\": true, \"visibleToEmployee\": false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.visibleToManager").value(true))
+                .andExpect(jsonPath("$.data.visibleToEmployee").value(false));
+
+        MvcResult mgrAlphaRes = mockMvc.perform(get("/api/v1/clients/" + alphaId)
+                        .header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode mgrAlpha = objectMapper.readTree(mgrAlphaRes.getResponse().getContentAsString()).path("data");
+        assertThat(mgrAlpha.path("companyName").asText()).isEqualTo("Alpha Visible Corp");
+        assertThat(mgrAlpha.path("agreedAmount").isNull() || mgrAlpha.path("agreedAmount").isMissingNode()).isTrue();
+        assertThat(mgrAlpha.path("amountReceived").isNull() || mgrAlpha.path("amountReceived").isMissingNode()).isTrue();
+        assertThat(mgrAlpha.path("remainingBalance").isNull() || mgrAlpha.path("remainingBalance").isMissingNode()).isTrue();
+        assertThat(mgrAlpha.path("totalProjectCost").isNull() || mgrAlpha.path("totalProjectCost").isMissingNode()).isTrue();
+        assertThat(mgrAlpha.path("expectedProfit").isNull() || mgrAlpha.path("expectedProfit").isMissingNode()).isTrue();
+        assertThat(mgrAlpha.path("realizedCashPosition").isNull() || mgrAlpha.path("realizedCashPosition").isMissingNode()).isTrue();
+
+        mockMvc.perform(get("/api/v1/clients/" + alphaId + "/financials").header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isForbidden());
+
+        MvcResult mgrAlphaProjRes = mockMvc.perform(get("/api/v1/projects/" + alphaProjId)
+                        .header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode mgrAlphaProj = objectMapper.readTree(mgrAlphaProjRes.getResponse().getContentAsString()).path("data").path("project");
+        assertThat(mgrAlphaProj.path("name").asText()).isEqualTo("Alpha Shared Portal");
+        assertThat(mgrAlphaProj.path("budget").isNull() || mgrAlphaProj.path("budget").isMissingNode()).isTrue();
+        mockMvc.perform(get("/api/v1/projects/" + hiddenProjId).header("Authorization", "Bearer " + manager.accessToken()))
+                .andExpect(status().isForbidden());
+
+        // Employee still cannot see Alpha yet
+        mockMvc.perform(get("/api/v1/clients/" + alphaId).header("Authorization", "Bearer " + employee.accessToken()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/projects/" + alphaProjId).header("Authorization", "Bearer " + employee.accessToken()))
+                .andExpect(status().isForbidden());
+
+        // 4. Admin grants visibleToEmployee=true -> Employee sees Alpha client & project (without amounts/budgets/mutations)
+        mockMvc.perform(patch("/api/v1/clients/" + alphaId + "/visibility")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibleToManager\": true, \"visibleToEmployee\": true}"))
+                .andExpect(status().isOk());
+
+        MvcResult empAlphaRes = mockMvc.perform(get("/api/v1/clients/" + alphaId)
+                        .header("Authorization", "Bearer " + employee.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode empAlpha = objectMapper.readTree(empAlphaRes.getResponse().getContentAsString()).path("data");
+        assertThat(empAlpha.path("companyName").asText()).isEqualTo("Alpha Visible Corp");
+        assertThat(empAlpha.path("agreedAmount").isNull() || empAlpha.path("agreedAmount").isMissingNode()).isTrue();
+        assertThat(empAlpha.path("amountReceived").isNull() || empAlpha.path("amountReceived").isMissingNode()).isTrue();
+        mockMvc.perform(get("/api/v1/clients/" + alphaId + "/financials").header("Authorization", "Bearer " + employee.accessToken()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/clients/" + hiddenId).header("Authorization", "Bearer " + employee.accessToken()))
+                .andExpect(status().isForbidden());
+
+        MvcResult empAlphaProjRes = mockMvc.perform(get("/api/v1/projects/" + alphaProjId)
+                        .header("Authorization", "Bearer " + employee.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode empAlphaProj = objectMapper.readTree(empAlphaProjRes.getResponse().getContentAsString()).path("data").path("project");
+        assertThat(empAlphaProj.path("name").asText()).isEqualTo("Alpha Shared Portal");
+        assertThat(empAlphaProj.path("budget").isNull() || empAlphaProj.path("budget").isMissingNode()).isTrue();
+        mockMvc.perform(get("/api/v1/projects/" + internalProjId).header("Authorization", "Bearer " + employee.accessToken()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/projects/" + hiddenProjId).header("Authorization", "Bearer " + employee.accessToken()))
+                .andExpect(status().isForbidden());
+
+        // Employee stays read-only on shared client/project
+        mockMvc.perform(put("/api/v1/clients/" + alphaId)
+                        .header("Authorization", "Bearer " + employee.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyName\": \"Hacked Name\", \"email\": \"priya@alphavisible.example\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/projects/" + alphaProjId + "/comments")
+                        .header("Authorization", "Bearer " + employee.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\": \"Unauthorized comment\"}"))
+                .andExpect(status().isForbidden());
     }
 }
 

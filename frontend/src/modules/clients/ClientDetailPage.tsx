@@ -19,10 +19,12 @@ import {
   MapPin,
   Layers,
   UserPlus,
+  FolderKanban,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { clientService } from '@/services/clientService';
+import { projectService } from '@/services/projectService';
 import {
   Button,
   Card,
@@ -48,6 +50,9 @@ export const ClientDetailPage: React.FC = () => {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const isAdmin = hasRole('SUPER_ADMIN');
+  const isClient = hasRole('CLIENT');
+  const isManager = hasRole('MANAGER');
+  const showFinancials = isAdmin || isClient;
 
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
@@ -63,7 +68,25 @@ export const ClientDetailPage: React.FC = () => {
   const { data: financials, isLoading: finLoading } = useQuery({
     queryKey: ['client-financials', id],
     queryFn: () => clientService.getFinancials(id!),
+    enabled: Boolean(id) && showFinancials,
+  });
+
+  const { data: allProjects = [] } = useQuery({
+    queryKey: ['client-projects', id],
+    queryFn: () => projectService.list(),
     enabled: Boolean(id),
+  });
+  const clientProjects = allProjects.filter((p) => p.clientId === id);
+
+  const visibilityMutation = useMutation({
+    mutationFn: (payload: { visibleToManager?: boolean; visibleToEmployee?: boolean }) =>
+      clientService.updateVisibility(id!, payload),
+    onSuccess: () => {
+      showToast('Client visibility updated', 'success');
+      queryClient.invalidateQueries({ queryKey: ['client', id] });
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+    },
+    onError: (err) => showToast(getErrorMessage(err), 'error'),
   });
 
   const deletePaymentMutation = useMutation({
@@ -105,7 +128,7 @@ export const ClientDetailPage: React.FC = () => {
     onError: (err) => showToast(getErrorMessage(err), 'error'),
   });
 
-  if (clientLoading || finLoading) return <LoadingState label="Loading client financial ledger..." />;
+  if (clientLoading || (showFinancials && finLoading)) return <LoadingState label="Loading client details..." />;
   if (clientError || !client) return <ErrorState message={getErrorMessage(clientError)} onRetry={() => refetchClient()} />;
 
   const isMonthly = (financials?.billingType ?? client.billingType) === 'MONTHLY';
@@ -146,9 +169,35 @@ export const ClientDetailPage: React.FC = () => {
             <ArrowLeft className="h-4 w-4" /> Back to Clients
           </Button>
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={() => visibilityMutation.mutate({ visibleToManager: !client.visibleToManager })}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold border transition-colors ${
+                  client.visibleToManager
+                    ? 'border-[#DC2626] bg-[#FEE2E2] text-[#DC2626]'
+                    : 'border-[#E5E7EB] bg-white text-[#6B7280]'
+                }`}
+              >
+                {client.visibleToManager ? 'Visible to Manager' : 'Hidden from Manager'}
+              </button>
+              <button
+                type="button"
+                onClick={() => visibilityMutation.mutate({ visibleToEmployee: !client.visibleToEmployee })}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold border transition-colors ${
+                  client.visibleToEmployee
+                    ? 'border-[#DC2626] bg-[#FEE2E2] text-[#DC2626]'
+                    : 'border-[#E5E7EB] bg-white text-[#6B7280]'
+                }`}
+              >
+                {client.visibleToEmployee ? 'Visible to Employee' : 'Hidden from Employee'}
+              </button>
+            </>
+          )}
           <StatusBadge value={client.status} />
-          {isMonthly && (
+          {showFinancials && isMonthly && (
             <span className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
               Monthly Paid
             </span>
@@ -178,8 +227,10 @@ export const ClientDetailPage: React.FC = () => {
         }
       />
 
-      {/* 6 Primary Financial Metrics + Collection Progress */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {showFinancials && (
+        <>
+          {/* 6 Primary Financial Metrics + Collection Progress */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
           label={isMonthly ? 'Monthly Fee' : 'Agreed Amount'}
           value={isMonthly ? `${formatCurrency(metrics.monthlyAmount ?? 0)} / mo` : formatCurrency(metrics.agreedAmount)}
@@ -232,9 +283,8 @@ export const ClientDetailPage: React.FC = () => {
         />
       </div>
 
-      {/* Collection & Expense Breakdown Bar */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card className="p-5 lg:col-span-2">
+        {/* Collection & Expense Breakdown Bar */}
+        <Card className="p-5">
           <div className="flex items-center justify-between text-xs font-semibold text-[#252525] dark:text-white">
             <span>{isMonthly ? 'Current Month Collection Progress' : 'Client Payment Collection Progress'}</span>
             <span className="text-[#DC2626]">{collectionPct}%</span>
@@ -276,14 +326,19 @@ export const ClientDetailPage: React.FC = () => {
             </div>
           )}
         </Card>
+        </>
+      )}
 
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Client Profile Summary */}
         <Card className="p-5 space-y-3">
           <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-2.5 dark:border-[#2E3038]">
-            <h3 className="text-sm font-semibold text-[#252525] dark:text-white">Client Profile</h3>
-            <Button variant="ghost" size="sm" onClick={() => setContactModalOpen(true)}>
-              <UserPlus className="h-3.5 w-3.5" /> Add Contact
-            </Button>
+            <h3 className="text-sm font-semibold text-[#252525] dark:text-white">Client Profile & Details</h3>
+            {(isAdmin || isManager || isClient) && (
+              <Button variant="ghost" size="sm" onClick={() => setContactModalOpen(true)}>
+                <UserPlus className="h-3.5 w-3.5" /> Add Contact
+              </Button>
+            )}
           </div>
           <div className="space-y-2 text-xs">
             <p className="flex items-center gap-2"><User className="h-3.5 w-3.5 text-[#6B7280]" /> {client.clientName || '—'}</p>
@@ -299,10 +354,65 @@ export const ClientDetailPage: React.FC = () => {
               <p className="mt-0.5 text-[#252525] dark:text-gray-200 whitespace-pre-line">{client.requirements}</p>
             </div>
           )}
+          {client.contacts && client.contacts.length > 0 && (
+            <div className="border-t border-[#E5E7EB] pt-3 space-y-1.5 dark:border-[#2E3038]">
+              <p className="text-[10px] font-semibold uppercase text-[#6B7280]">Contacts</p>
+              {client.contacts.map((ct) => (
+                <p key={ct.id} className="text-xs text-[#252525] dark:text-gray-200">
+                  {ct.name} {ct.role ? `· ${ct.role}` : ''} {ct.phone ? `· ${ct.phone}` : ''}
+                </p>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        {/* Client Projects */}
+        <Card className="overflow-hidden lg:col-span-2">
+          <CardHeader
+            title="Client Projects"
+            subtitle={`${clientProjects.length} linked project${clientProjects.length === 1 ? '' : 's'}`}
+            action={
+              <Link to="/projects" className="text-xs font-semibold text-[#DC2626] hover:underline">
+                View All Projects
+              </Link>
+            }
+          />
+          {clientProjects.length === 0 ? (
+            <p className="px-5 py-10 text-center text-xs text-[#6B7280]">
+              No projects linked to this client yet.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#E5E7EB] dark:divide-[#2E3038]">
+              {clientProjects.map((p) => (
+                <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <FolderKanban className="h-4 w-4 text-[#DC2626] shrink-0" />
+                      <Link
+                        to={`/projects/${p.id}`}
+                        className="font-semibold text-sm text-[#252525] hover:text-[#DC2626] dark:text-white truncate"
+                      >
+                        {p.code} — {p.name}
+                      </Link>
+                    </div>
+                    {p.description && (
+                      <p className="mt-1 text-xs text-[#6B7280] line-clamp-2">{p.description}</p>
+                    )}
+                    <p className="mt-1 text-[11px] text-[#6B7280]">
+                      PM: {p.projectManagerName || 'Unassigned'} · Deadline: {formatDate(p.deadline)} · Progress: {p.progressPercent}%
+                      {isAdmin && p.budget !== undefined ? ` · Budget: ${formatCurrency(p.budget)}` : ''}
+                    </p>
+                  </div>
+                  <StatusBadge value={p.status} />
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       </div>
 
-      {/* Payment History & Expense History */}
+      {showFinancials && (
+      /* Payment History & Expense History */
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card className="overflow-hidden">
           <CardHeader
@@ -431,32 +541,37 @@ export const ClientDetailPage: React.FC = () => {
           )}
         </Card>
       </div>
+      )}
 
       {/* Add Payment / Expense Modals */}
-      <RecordClientPaymentModal
-        client={
-          paymentModalOpen
-            ? {
-                id: client.id,
-                companyName: client.companyName,
-                remainingBalance: metrics.remainingBalance,
-              }
-            : null
-        }
-        onClose={() => setPaymentModalOpen(false)}
-      />
+      {isAdmin && (
+        <>
+          <RecordClientPaymentModal
+            client={
+              paymentModalOpen
+                ? {
+                    id: client.id,
+                    companyName: client.companyName,
+                    remainingBalance: metrics.remainingBalance,
+                  }
+                : null
+            }
+            onClose={() => setPaymentModalOpen(false)}
+          />
 
-      <RecordClientExpenseModal
-        client={
-          expenseModalOpen
-            ? {
-                id: client.id,
-                companyName: client.companyName,
-              }
-            : null
-        }
-        onClose={() => setExpenseModalOpen(false)}
-      />
+          <RecordClientExpenseModal
+            client={
+              expenseModalOpen
+                ? {
+                    id: client.id,
+                    companyName: client.companyName,
+                  }
+                : null
+            }
+            onClose={() => setExpenseModalOpen(false)}
+          />
+        </>
+      )}
 
       {/* Add Contact Modal */}
       <Modal

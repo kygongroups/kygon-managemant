@@ -12,12 +12,16 @@ import { ToastProvider } from '@/contexts/ToastContext';
 import { ProtectedRoute } from '@/routes/ProtectedRoute';
 import { ClientDetailPage } from '@/modules/clients/ClientDetailPage';
 import { ClientsPage } from '@/modules/clients/ClientsPage';
+import { ProjectsPage } from '@/modules/projects/ProjectsPage';
+import { AppShell } from '@/components/layout/AppShell';
 import { AdminDashboardPage } from '@/pages/admin/AdminDashboardPage';
 import { OwnerTaskPaymentsPage } from '@/modules/tasks/OwnerTaskPaymentsPage';
 import { EmployeeDashboardPage } from '@/pages/employee/EmployeeDashboardPage';
 import { authService } from '@/services/authService';
 import { clientService } from '@/services/clientService';
+import { departmentService } from '@/services/departmentService';
 import { employeeService } from '@/services/employeeService';
+import { notificationService } from '@/services/notificationService';
 import { projectService } from '@/services/projectService';
 import { taskService } from '@/services/taskService';
 import { tokenStorage } from '@/services/apiClient';
@@ -150,6 +154,7 @@ describe('Kygon Frontend Core UI & Security', () => {
       permissions: ['CLIENT_MANAGE'],
     });
 
+    vi.spyOn(projectService, 'list').mockResolvedValue([]);
     vi.spyOn(clientService, 'getById').mockResolvedValue({
       id: 'client-1',
       companyName: 'Gamma Enterprises',
@@ -277,6 +282,7 @@ describe('Kygon Frontend Core UI & Security', () => {
       permissions: [],
     });
 
+    vi.spyOn(projectService, 'list').mockResolvedValue([]);
     vi.spyOn(clientService, 'getById').mockResolvedValue({
       id: 'acme-1',
       companyName: 'Acme Global Corp',
@@ -941,6 +947,7 @@ describe('Kygon Frontend Core UI & Security', () => {
       permissions: ['CLIENT_MANAGE'],
     });
 
+    vi.spyOn(projectService, 'list').mockResolvedValue([]);
     vi.spyOn(clientService, 'getById').mockResolvedValue({
       id: 'm-1',
       companyName: 'Kygon SaaS Client',
@@ -1016,6 +1023,261 @@ describe('Kygon Frontend Core UI & Security', () => {
     rerender(<KygonLogo collapsed />);
     const iconImg = screen.getByRole('img', { name: /kygon groups/i }) as HTMLImageElement;
     expect(iconImg.getAttribute('src')).toBe('/kygon-icon.png');
+  });
+
+  it('allows Admin to toggle Visible to Manager and Visible to Employee controls on ClientsPage', async () => {
+    tokenStorage.setTokens('tok', 'ref');
+    tokenStorage.setStoredUser({
+      id: 'a1',
+      email: 'admin@kygon.com',
+      fullName: 'Kygon Admin',
+      roles: ['SUPER_ADMIN'],
+      permissions: ['CLIENT_MANAGE'],
+    });
+    vi.spyOn(authService, 'me').mockResolvedValue({
+      id: 'a1',
+      email: 'admin@kygon.com',
+      fullName: 'Kygon Admin',
+      roles: ['SUPER_ADMIN'],
+      permissions: ['CLIENT_MANAGE'],
+    });
+    vi.spyOn(employeeService, 'listCompact').mockResolvedValue([]);
+    vi.spyOn(clientService, 'list').mockResolvedValue([
+      {
+        id: 'c-vis',
+        companyName: 'Shared Acme Corp',
+        clientName: 'Priya Nair',
+        serviceType: 'SaaS',
+        billingType: 'ONE_TIME',
+        agreedAmount: 90000,
+        amountReceived: 20000,
+        remainingBalance: 70000,
+        totalProjectCost: 5000,
+        expectedProfit: 85000,
+        realizedCashPosition: 15000,
+        visibleToManager: false,
+        visibleToEmployee: false,
+        email: 'priya@sharedacme.example',
+        status: 'ACTIVE',
+        contacts: [],
+        createdAt: '2026-12-20T00:00:00Z',
+      },
+    ]);
+    const visibilitySpy = vi.spyOn(clientService, 'updateVisibility').mockResolvedValue({
+      id: 'c-vis',
+      companyName: 'Shared Acme Corp',
+      email: 'priya@sharedacme.example',
+      status: 'ACTIVE',
+      visibleToManager: true,
+      visibleToEmployee: false,
+      contacts: [],
+      createdAt: '2026-12-20T00:00:00Z',
+    });
+
+    renderWithProviders(<ClientsPage />, ['/clients']);
+
+    await waitFor(() => {
+      expect(screen.getByText('Shared Acme Corp')).toBeInTheDocument();
+      expect(screen.getByText('Visibility')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /^manager$/i }));
+
+    await waitFor(() => {
+      expect(visibilitySpy).toHaveBeenCalledWith('c-vis', {
+        visibleToManager: true,
+        visibleToEmployee: undefined,
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /register client/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Visible to Manager')).toBeInTheDocument();
+      expect(screen.getByText('Visible to Employee')).toBeInTheDocument();
+    });
+  });
+
+  it('hides all financial and budget details for MANAGER on ClientsPage, ClientDetailPage, and ProjectsPage', async () => {
+    tokenStorage.setTokens('tok', 'ref');
+    tokenStorage.setStoredUser({
+      id: 'm1',
+      email: 'manager@kygon.com',
+      fullName: 'Kygon Manager',
+      roles: ['MANAGER'],
+      permissions: [],
+    });
+    vi.spyOn(authService, 'me').mockResolvedValue({
+      id: 'm1',
+      email: 'manager@kygon.com',
+      fullName: 'Kygon Manager',
+      roles: ['MANAGER'],
+      permissions: [],
+    });
+
+    vi.spyOn(clientService, 'list').mockResolvedValue([
+      {
+        id: 'c-mgr',
+        companyName: 'Visible Tech Corp',
+        clientName: 'Arjun',
+        clientWork: 'Logistics SaaS',
+        industry: 'Logistics',
+        serviceType: 'SaaS',
+        accountManagerName: 'Kygon Manager',
+        email: 'arjun@visibletech.example',
+        status: 'ACTIVE',
+        visibleToManager: true,
+        visibleToEmployee: false,
+        contacts: [],
+        createdAt: '2026-12-20T00:00:00Z',
+      },
+    ]);
+    vi.spyOn(clientService, 'getById').mockResolvedValue({
+      id: 'c-mgr',
+      companyName: 'Visible Tech Corp',
+      clientName: 'Arjun',
+      clientWork: 'Logistics SaaS',
+      industry: 'Logistics',
+      serviceType: 'SaaS',
+      email: 'arjun@visibletech.example',
+      status: 'ACTIVE',
+      visibleToManager: true,
+      visibleToEmployee: false,
+      contacts: [],
+      createdAt: '2026-12-20T00:00:00Z',
+    });
+    const getFinSpy = vi.spyOn(clientService, 'getFinancials');
+    vi.spyOn(departmentService, 'list').mockResolvedValue([]);
+    vi.spyOn(employeeService, 'listCompact').mockResolvedValue([]);
+    vi.spyOn(projectService, 'list').mockResolvedValue([
+      {
+        id: 'p-mgr',
+        name: 'Visible Dispatch App',
+        code: 'PRJ-M1',
+        clientId: 'c-mgr',
+        status: 'IN_PROGRESS',
+        progressPercent: 65,
+        archived: false,
+        memberCount: 1,
+        createdAt: '2026-12-20T00:00:00Z',
+      },
+    ]);
+
+    const clientsView = renderWithProviders(<ClientsPage />, ['/clients']);
+    await waitFor(() => {
+      expect(screen.getByText('Visible Tech Corp')).toBeInTheDocument();
+      expect(screen.getByText('Logistics SaaS')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/agreed amount/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/amount received/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/remaining balance/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/total cost/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/realized cash/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /\+ pay/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /\+ cost/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /register client/i })).not.toBeInTheDocument();
+    clientsView.unmount();
+
+    const detailView = renderWithProviders(
+      <Routes>
+        <Route path="/clients/:id" element={<ClientDetailPage />} />
+      </Routes>,
+      ['/clients/c-mgr']
+    );
+    await waitFor(() => {
+      expect(screen.getByText('Visible Tech Corp')).toBeInTheDocument();
+      expect(screen.getByText('Client Projects')).toBeInTheDocument();
+      expect(screen.getByText(/Visible Dispatch App/)).toBeInTheDocument();
+    });
+    expect(getFinSpy).not.toHaveBeenCalled();
+    expect(screen.queryByText(/expected profit/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/payment history/i)).not.toBeInTheDocument();
+    detailView.unmount();
+
+    const projectsView = renderWithProviders(<ProjectsPage />, ['/projects']);
+    await waitFor(() => {
+      expect(screen.getByText('Visible Dispatch App')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Budget')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /new project/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Create Project')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/budget/i)).not.toBeInTheDocument();
+    projectsView.unmount();
+  });
+
+  it('scopes AppShell sidebar navigation items strictly for MANAGER and EMPLOYEE roles', async () => {
+    vi.spyOn(notificationService, 'unreadCount').mockResolvedValue(0);
+
+    tokenStorage.setTokens('tok', 'ref');
+    tokenStorage.setStoredUser({
+      id: 'm1',
+      email: 'manager@kygon.com',
+      fullName: 'Kygon Manager',
+      roles: ['MANAGER'],
+      permissions: [],
+    });
+    vi.spyOn(authService, 'me').mockResolvedValue({
+      id: 'm1',
+      email: 'manager@kygon.com',
+      fullName: 'Kygon Manager',
+      roles: ['MANAGER'],
+      permissions: [],
+    });
+
+    const mgrShell = renderWithProviders(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="/dashboard" element={<div>Manager View</div>} />
+        </Route>
+      </Routes>,
+      ['/dashboard']
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Manager View')).toBeInTheDocument();
+    });
+    for (const allowed of ['Dashboard', 'Departments', 'Projects', 'Client Interest', 'Tasks', 'Clients', 'Notifications', 'My Profile']) {
+      expect(screen.getByText(allowed)).toBeInTheDocument();
+    }
+    for (const hidden of ['Employees', 'My Product', 'Task Payments', 'CRM & Pipeline', 'Finance', 'HR & Attendance', 'Work Reports', 'Documents', 'Reports & Analytics', 'Audit Logs', 'Admin Settings']) {
+      expect(screen.queryByText(hidden)).not.toBeInTheDocument();
+    }
+    mgrShell.unmount();
+
+    tokenStorage.setStoredUser({
+      id: 'e1',
+      email: 'employee@kygon.com',
+      fullName: 'Kygon Employee',
+      roles: ['EMPLOYEE'],
+      permissions: [],
+    });
+    vi.spyOn(authService, 'me').mockResolvedValue({
+      id: 'e1',
+      email: 'employee@kygon.com',
+      fullName: 'Kygon Employee',
+      roles: ['EMPLOYEE'],
+      permissions: [],
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="/dashboard" element={<div>Employee View</div>} />
+        </Route>
+      </Routes>,
+      ['/dashboard']
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Employee View')).toBeInTheDocument();
+    });
+    for (const allowed of ['Dashboard', 'Projects', 'Clients', 'Tasks', 'Notifications', 'My Profile']) {
+      expect(screen.getByText(allowed)).toBeInTheDocument();
+    }
+    for (const hidden of ['Departments', 'Client Interest', 'Employees', 'Finance', 'Admin Settings']) {
+      expect(screen.queryByText(hidden)).not.toBeInTheDocument();
+    }
   });
 });
 

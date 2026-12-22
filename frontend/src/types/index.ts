@@ -191,6 +191,8 @@ export interface Client {
   accountManagerEmail?: string;
   requirements?: string;
   status: string;
+  visibleToManager?: boolean;
+  visibleToEmployee?: boolean;
   contacts: ClientContact[];
   createdAt: string;
 }
@@ -266,7 +268,7 @@ export interface Project {
   projectManagerId?: string;
   projectManagerName?: string;
   status: ProjectStatus;
-  budget: number;
+  budget?: number;
   progressPercent: number;
   startDate?: string;
   deadline?: string;

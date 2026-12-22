@@ -76,7 +76,7 @@ public class FinanceController {
     }
 
     @GetMapping("/expenses")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ApiResponse<List<FinanceService.ExpenseDto>> listExpenses(
             @RequestParam(required = false) UUID clientId,
             @RequestParam(required = false) UUID projectId,

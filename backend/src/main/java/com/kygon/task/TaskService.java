@@ -891,6 +891,7 @@ public class TaskService {
                 .toList();
         boolean overdue = t.getDueDate() != null && t.getDueDate().isBefore(LocalDate.now()) && !"COMPLETED".equals(t.getStatus());
 
+        boolean hideManagerAmounts = SecurityUtils.isManager() && !SecurityUtils.isSuperAdmin();
         return TaskDto.builder()
                 .id(t.getId())
                 .projectId(isEmployeeOnly ? null : t.getProjectId())
@@ -904,8 +905,8 @@ public class TaskService {
                 .dueDate(t.getDueDate())
                 .overdue(overdue)
                 .estimatedHours(t.getEstimatedHours())
-                .taskAmount(t.getTaskAmount() != null ? t.getTaskAmount().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP))
-                .paymentStatus(t.getPaymentStatus())
+                .taskAmount(hideManagerAmounts ? null : (t.getTaskAmount() != null ? t.getTaskAmount().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)))
+                .paymentStatus(hideManagerAmounts ? null : t.getPaymentStatus())
                 .submissionNotes(t.getSubmissionNotes())
                 .submittedAt(t.getSubmittedAt())
                 .reviewedAt(t.getReviewedAt())

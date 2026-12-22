@@ -29,12 +29,15 @@ export const ManagerDashboardPage: React.FC<{ data: Record<string, any> }> = ({ 
         title="Manager Operations Hub"
         subtitle="Track assigned projects, team deliverables, attendance, and approvals."
         actions={
-          <div className="flex gap-2">
-            <Link to="/work-reports">
-              <Button variant="secondary" size="sm">Review Work Reports</Button>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/client-interest">
+              <Button variant="secondary" size="sm">Client Interest</Button>
+            </Link>
+            <Link to="/projects">
+              <Button variant="secondary" size="sm">Projects</Button>
             </Link>
             <Link to="/tasks">
-              <Button size="sm">Assign Tasks</Button>
+              <Button size="sm">Manage Tasks</Button>
             </Link>
           </div>
         }

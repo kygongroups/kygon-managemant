@@ -31,6 +31,7 @@ export const ProjectsPage: React.FC = () => {
   const { hasRole } = useAuth();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
+  const isAdmin = hasRole('SUPER_ADMIN');
   const canManage = hasRole('SUPER_ADMIN', 'MANAGER');
   const isClient = hasRole('CLIENT');
 
@@ -75,13 +76,13 @@ export const ProjectsPage: React.FC = () => {
   const { data: departments = [] } = useQuery({
     queryKey: ['departments'],
     queryFn: departmentService.list,
-    enabled: !isClient,
+    enabled: canManage,
   });
 
   const { data: employees = [] } = useQuery({
     queryKey: ['employees-compact'],
     queryFn: employeeService.listCompact,
-    enabled: !isClient,
+    enabled: canManage,
   });
 
   const saveMutation = useMutation({
@@ -94,7 +95,7 @@ export const ProjectsPage: React.FC = () => {
         departmentId: form.departmentId || undefined,
         projectManagerId: form.projectManagerId || undefined,
         status: form.status,
-        budget: Number(form.budget || 0),
+        budget: isAdmin ? Number(form.budget || 0) : undefined,
         progressPercent: Number(form.progressPercent || 0),
         startDate: form.startDate || undefined,
         deadline: form.deadline || undefined,
@@ -187,7 +188,11 @@ export const ProjectsPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Projects"
-        subtitle="Manage client engagements, milestones, budgets, and delivery progress."
+        subtitle={
+          isAdmin
+            ? 'Manage client engagements, milestones, budgets, and delivery progress.'
+            : 'View client projects, milestones, timelines, and delivery progress.'
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-lg border border-[#E5E7EB] bg-white p-0.5 dark:border-[#2E3038] dark:bg-[#1D1E22]">
@@ -381,7 +386,8 @@ export const ProjectsPage: React.FC = () => {
                       {p.code} — {p.name}
                     </Link>
                     <p className="text-xs text-[#6B7280]">
-                      {formatDate(p.startDate)} → {formatDate(p.deadline)} · Budget {formatCurrency(p.budget)}
+                      {formatDate(p.startDate)} → {formatDate(p.deadline)}
+                      {isAdmin && p.budget !== undefined ? ` · Budget ${formatCurrency(p.budget)}` : ''}
                     </p>
                   </div>
                   <StatusBadge value={p.status} />
@@ -452,10 +458,12 @@ export const ProjectsPage: React.FC = () => {
                 ))}
               </Select>
             </div>
-            <div>
-              <Label>Budget</Label>
-              <Input type="number" step="0.01" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} />
-            </div>
+            {isAdmin && (
+              <div>
+                <Label>Budget</Label>
+                <Input type="number" step="0.01" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} />
+              </div>
+            )}
             <div>
               <Label>Progress %</Label>
               <Input type="number" min="0" max="100" value={form.progressPercent} onChange={(e) => setForm({ ...form, progressPercent: e.target.value })} />

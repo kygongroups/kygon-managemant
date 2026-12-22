@@ -64,6 +64,12 @@ public class Client extends BaseEntity {
     @Column(nullable = false, length = 40)
     private String status = "ACTIVE";
 
+    @Column(name = "visible_to_manager", nullable = false)
+    private boolean visibleToManager = false;
+
+    @Column(name = "visible_to_employee", nullable = false)
+    private boolean visibleToEmployee = false;
+
     @Column(name = "deleted_at")
     private Instant deletedAt;
 }

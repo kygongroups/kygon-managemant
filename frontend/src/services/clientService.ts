@@ -73,6 +73,14 @@ export const clientService = {
     return res.data.data;
   },
 
+  async updateVisibility(
+    id: string,
+    payload: { visibleToManager?: boolean; visibleToEmployee?: boolean }
+  ): Promise<Client> {
+    const res = await apiClient.patch<ApiResponse<Client>>(`/clients/${id}/visibility`, payload);
+    return res.data.data;
+  },
+
   async addContact(
     clientId: string,
     payload: { name: string; role?: string; email?: string; phone?: string; primary?: boolean }
