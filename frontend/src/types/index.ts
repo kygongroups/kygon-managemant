@@ -700,3 +700,49 @@ export interface AuditLogItem {
   createdAt: string;
 }
 
+
+export type ClientInterestStatus =
+  | 'NEW'
+  | 'CONTACTED'
+  | 'INTERESTED'
+  | 'FOLLOW_UP_REQUIRED'
+  | 'CONVERTED'
+  | 'NOT_INTERESTED';
+
+export interface ClientInterest {
+  id: string;
+  clientName: string;
+  workRequired: string;
+  address?: string;
+  contactNumber: string;
+  serviceCategory?: string;
+  dateAdded: string;
+  followUpDate?: string;
+  status: ClientInterestStatus;
+  remarks?: string;
+  assignedManagerId?: string;
+  assignedManagerName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClientInterestNote {
+  id: string;
+  clientInterestId: string;
+  note: string;
+  followUpDate?: string;
+  loggedByName?: string;
+  createdAt: string;
+}
+
+export interface ClientInterestSummary {
+  totalLeads: number;
+  contactedLeads: number;
+  pendingFollowUps: number;
+  convertedClients: number;
+}
+
+export interface ClientInterestListResponse {
+  items: ClientInterest[];
+  summary: ClientInterestSummary;
+}

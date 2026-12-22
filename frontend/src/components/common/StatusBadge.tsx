@@ -9,6 +9,8 @@ const GREEN_STATES = new Set([
   'WON',
   'PRESENT',
   'ACCEPTED',
+  'INTERESTED',
+  'CONVERTED',
 ]);
 
 const ORANGE_STATES = new Set([
@@ -26,6 +28,7 @@ const ORANGE_STATES = new Set([
   'PROPOSAL_SENT',
   'DISCUSSION',
   'SENT',
+  'FOLLOW_UP_REQUIRED',
 ]);
 
 const HIGHLIGHT_RED_STATES = new Set([
@@ -46,6 +49,7 @@ const CRITICAL_STATES = new Set([
   'TERMINATED',
   'UNPAID',
   'INACTIVE',
+  'NOT_INTERESTED',
 ]);
 
 export const StatusBadge: React.FC<{ value?: string | null; className?: string }> = ({
