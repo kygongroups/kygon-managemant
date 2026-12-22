@@ -56,6 +56,7 @@ const STATUS_OPTIONS: Array<{ value: ClientInterestStatus; label: string }> = [
   { value: 'NOT_INTERESTED', label: 'Not Interested' },
   { value: 'ALREADY_WEBSITE_ACTIVE', label: 'Already Website + Active' },
   { value: 'ALREADY_WEBSITE_INACTIVE', label: 'Already Website + Inactive' },
+  { value: 'CALL_NOT_ATTENDED', label: 'Call Not Attended' },
 ];
 
 export const ClientInterestPage: React.FC = () => {

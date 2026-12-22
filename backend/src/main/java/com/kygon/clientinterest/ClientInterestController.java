@@ -49,7 +49,8 @@ public class ClientInterestController {
             "CONVERTED",
             "NOT_INTERESTED",
             "ALREADY_WEBSITE_ACTIVE",
-            "ALREADY_WEBSITE_INACTIVE"
+            "ALREADY_WEBSITE_INACTIVE",
+            "CALL_NOT_ATTENDED"
     );
 
     private final ClientInterestRepository interestRepository;

@@ -709,7 +709,8 @@ export type ClientInterestStatus =
   | 'CONVERTED'
   | 'NOT_INTERESTED'
   | 'ALREADY_WEBSITE_ACTIVE'
-  | 'ALREADY_WEBSITE_INACTIVE';
+  | 'ALREADY_WEBSITE_INACTIVE'
+  | 'CALL_NOT_ATTENDED';
 
 export interface ClientInterest {
   id: string;
