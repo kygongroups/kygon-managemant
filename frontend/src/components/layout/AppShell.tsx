@@ -48,7 +48,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Employees', to: '/employees', icon: Users, roles: ['SUPER_ADMIN', 'MANAGER'] },
   { label: 'Departments', to: '/departments', icon: Building2, roles: ['SUPER_ADMIN', 'MANAGER'] },
   { label: 'Projects', to: '/projects', icon: FolderKanban, roles: ['SUPER_ADMIN', 'MANAGER', 'CLIENT'] },
-  { label: 'My Project', to: '/my-project', icon: FolderGit2, roles: ['SUPER_ADMIN', 'MANAGER', 'CLIENT'] },
+  { label: 'My Product', to: '/my-project', icon: FolderGit2, roles: ['SUPER_ADMIN', 'MANAGER', 'CLIENT'] },
   { label: 'Client Interest', to: '/client-interest', icon: Sparkles, roles: ['SUPER_ADMIN', 'MANAGER'] },
   { label: 'Tasks', to: '/tasks', icon: CheckSquare, roles: ['SUPER_ADMIN', 'MANAGER', 'EMPLOYEE'] },
   { label: 'Task Payments', to: '/task-payments', icon: IndianRupee, roles: ['SUPER_ADMIN'] },

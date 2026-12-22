@@ -29,6 +29,10 @@ export const projectService = {
     return res.data.data;
   },
 
+  async delete(id: string): Promise<void> {
+    await apiClient.delete(`/projects/${id}`);
+  },
+
   async addMember(projectId: string, employeeId: string, projectRole = 'MEMBER'): Promise<void> {
     await apiClient.post(`/projects/${projectId}/members`, { employeeId, projectRole });
   },

@@ -220,6 +220,17 @@ public class ProjectService {
     }
 
     @Transactional
+    public void delete(UUID id) {
+        Project project = findActiveProject(id);
+        enforceManageAccess(project);
+        project.setDeletedAt(Instant.now());
+        project.setArchived(true);
+        projectRepository.save(project);
+        auditService.log("DELETE_PROJECT", "PROJECT", id.toString(),
+                "Deleted project " + project.getName() + " (" + project.getCode() + ")");
+    }
+
+    @Transactional
     public void addMember(UUID projectId, UUID employeeId, String role) {
         Project project = findActiveProject(projectId);
         enforceManageAccess(project);

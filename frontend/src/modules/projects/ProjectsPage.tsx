@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, LayoutGrid, List, CalendarRange, Archive, Eye } from 'lucide-react';
+import { Plus, Search, LayoutGrid, List, CalendarRange, Archive, Eye, Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { projectService } from '@/services/projectService';
@@ -119,6 +119,22 @@ export const ProjectsPage: React.FC = () => {
     },
     onError: (err) => showToast(getErrorMessage(err), 'error'),
   });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => projectService.delete(id),
+    onSuccess: () => {
+      showToast('Project deleted', 'success');
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err) => showToast(getErrorMessage(err), 'error'),
+  });
+
+  const handleDelete = (p: Project) => {
+    if (window.confirm(`Delete project "${p.name}" (${p.code})?`)) {
+      deleteMutation.mutate(p.id);
+    }
+  };
 
   const openCreate = () => {
     setEditing(null);
@@ -302,6 +318,15 @@ export const ProjectsPage: React.FC = () => {
                               onClick={() => archiveMutation.mutate({ id: p.id, archived: !p.archived })}
                             >
                               <Archive className="h-4 w-4 text-[#6B7280]" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              title="Delete project"
+                              onClick={() => handleDelete(p)}
+                              disabled={deleteMutation.isPending}
+                            >
+                              <Trash2 className="h-4 w-4 text-[#DC2626]" />
                             </Button>
                           </>
                         )}

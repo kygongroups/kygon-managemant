@@ -61,6 +61,13 @@ public class ProjectController {
         return ApiResponse.ok(archived ? "Project archived" : "Project restored", projectService.setArchived(id, archived));
     }
 
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER')")
+    public ApiResponse<Void> delete(@PathVariable UUID id) {
+        projectService.delete(id);
+        return ApiResponse.ok("Project deleted", null);
+    }
+
     @PostMapping("/{id}/members")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER')")
     public ApiResponse<Void> addMember(@PathVariable UUID id, @RequestBody MemberAssignRequest request) {
