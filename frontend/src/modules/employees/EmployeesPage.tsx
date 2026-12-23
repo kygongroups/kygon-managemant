@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Eye, UserCheck, UserX, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, Search, Eye, UserCheck, UserX, ArrowUpDown, ChevronLeft, ChevronRight, Send, Wallet } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { employeeService } from '@/services/employeeService';
@@ -21,7 +21,13 @@ import {
   Textarea,
 } from '@/components/ui';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { formatDate, getErrorMessage } from '@/utils/format';
+import {
+  AddEditEmployeePayoutModal,
+  ManageEmployeePayoutsModal,
+  SendEmployeePayoutModal,
+  type PayoutEmployeeTarget,
+} from '@/modules/employees/EmployeePayoutModals';
+import { formatCurrency, formatDate, getErrorMessage } from '@/utils/format';
 import type { Employee } from '@/types';
 
 export const EmployeesPage: React.FC = () => {
@@ -38,6 +44,9 @@ export const EmployeesPage: React.FC = () => {
   const [page, setPage] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Employee | null>(null);
+  const [addPayoutTarget, setAddPayoutTarget] = useState<PayoutEmployeeTarget | null>(null);
+  const [managePayoutTarget, setManagePayoutTarget] = useState<PayoutEmployeeTarget | null>(null);
+  const [sendPendingTarget, setSendPendingTarget] = useState<PayoutEmployeeTarget | null>(null);
 
   const [form, setForm] = useState({
     employeeCode: '',
@@ -294,6 +303,8 @@ export const EmployeesPage: React.FC = () => {
                   <th className="px-4 py-3 cursor-pointer" onClick={() => toggleSort('joiningDate')}>
                     <span className="inline-flex items-center gap-1">Joined <ArrowUpDown className="h-3 w-3" /></span>
                   </th>
+                  {isAdmin && <th className="px-3 py-3 text-right whitespace-nowrap">Paid</th>}
+                  {isAdmin && <th className="px-3 py-3 text-right whitespace-nowrap">Pending Payout</th>}
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
@@ -301,7 +312,7 @@ export const EmployeesPage: React.FC = () => {
               <tbody className="divide-y divide-[#E5E7EB] dark:divide-[#2E3038]">
                 {data.content.map((emp) => (
                   <tr key={emp.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#23252C]">
-                    <td className="px-4 py-3 font-mono text-xs font-semibold text-[#DC2626]">{emp.employeeCode}</td>
+                    <td className="px-4 py-3 font-mono text-xs font-semibold text-[#DC2626] whitespace-nowrap">{emp.employeeCode}</td>
                     <td className="px-4 py-3">
                       <p className="font-semibold text-[#252525] dark:text-white">{emp.fullName}</p>
                       <p className="text-xs text-[#6B7280]">{emp.email}</p>
@@ -311,12 +322,83 @@ export const EmployeesPage: React.FC = () => {
                       <p className="text-xs text-[#6B7280]">{emp.designationTitle || '—'}</p>
                     </td>
                     <td className="px-4 py-3 text-xs text-[#6B7280]">{emp.reportingManagerName || '—'}</td>
-                    <td className="px-4 py-3 text-xs text-[#6B7280]">{formatDate(emp.joiningDate)}</td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 text-xs text-[#6B7280] whitespace-nowrap">{formatDate(emp.joiningDate)}</td>
+                    {isAdmin && (
+                      <td className="px-3 py-3 text-right whitespace-nowrap">
+                        <p className="text-xs font-bold text-emerald-600">{formatCurrency(emp.paidAmount ?? 0)}</p>
+                        <p className="text-[11px] text-[#6B7280]">Earned: {formatCurrency(emp.totalEarned ?? 0)}</p>
+                      </td>
+                    )}
+                    {isAdmin && (
+                      <td className="px-3 py-3 text-right whitespace-nowrap">
+                        <p className={`text-xs font-bold ${(emp.pendingPayoutAmount ?? 0) > 0 ? 'text-amber-600' : 'text-[#6B7280]'}`}>
+                          {formatCurrency(emp.pendingPayoutAmount ?? 0)}
+                        </p>
+                        {(emp.payoutCount ?? 0) > 0 && (
+                          <p className="text-[11px] text-[#6B7280]">
+                            {emp.payoutCount} record{emp.payoutCount === 1 ? '' : 's'}
+                          </p>
+                        )}
+                      </td>
+                    )}
+                    <td className="px-4 py-3 whitespace-nowrap">
                       <StatusBadge value={emp.employmentStatus} />
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1.5">
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                        {isAdmin && (
+                          <>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              className="px-2.5"
+                              title="Add Pending or Paid payout"
+                              onClick={() =>
+                                setAddPayoutTarget({
+                                  id: emp.id,
+                                  employeeCode: emp.employeeCode,
+                                  fullName: emp.fullName,
+                                  pendingPayoutAmount: emp.pendingPayoutAmount,
+                                })
+                              }
+                            >
+                              + Pay
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              className="px-2.5"
+                              title="Edit & manage employee payouts"
+                              onClick={() =>
+                                setManagePayoutTarget({
+                                  id: emp.id,
+                                  employeeCode: emp.employeeCode,
+                                  fullName: emp.fullName,
+                                  pendingPayoutAmount: emp.pendingPayoutAmount,
+                                })
+                              }
+                            >
+                              <Wallet className="h-3.5 w-3.5 text-[#DC2626]" /> Edit Pay
+                            </Button>
+                            {(emp.pendingPayoutAmount ?? 0) > 0 && (
+                              <Button
+                                size="sm"
+                                className="px-2.5"
+                                title="Mark pending payout as Sent / Paid"
+                                onClick={() =>
+                                  setSendPendingTarget({
+                                    id: emp.id,
+                                    employeeCode: emp.employeeCode,
+                                    fullName: emp.fullName,
+                                    pendingPayoutAmount: emp.pendingPayoutAmount,
+                                  })
+                                }
+                              >
+                                <Send className="h-3.5 w-3.5" /> Send
+                              </Button>
+                            )}
+                          </>
+                        )}
                         <Link to={`/employees/${emp.id}`}>
                           <Button variant="ghost" size="sm" title="View profile">
                             <Eye className="h-4 w-4" />
@@ -532,6 +614,21 @@ export const EmployeesPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <AddEditEmployeePayoutModal
+        employee={addPayoutTarget}
+        onClose={() => setAddPayoutTarget(null)}
+      />
+
+      <ManageEmployeePayoutsModal
+        employee={managePayoutTarget}
+        onClose={() => setManagePayoutTarget(null)}
+      />
+
+      <SendEmployeePayoutModal
+        employee={sendPendingTarget}
+        onClose={() => setSendPendingTarget(null)}
+      />
     </div>
   );
 };

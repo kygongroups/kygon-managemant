@@ -1270,5 +1270,131 @@ class KygonApplicationIntegrationTest {
         assertThat(after.path("totalEarned").decimalValue().setScale(2, RoundingMode.HALF_UP))
                 .isEqualByComparingTo(beforeEarned.add(new BigDecimal("4500.00")));
     }
+
+    @Test
+    void employeeDirectoryDirectPayoutsAddEditSendAndDashboardSync() throws Exception {
+        Tokens admin = login("admin@kygon.com", "Kygon@2026");
+        Tokens employeeA = login("employee@kygon.com", "Kygon@2026");
+
+        MvcResult createdEmp = mockMvc.perform(post("/api/v1/employees")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "firstName": "Sangeetha",
+                                  "lastName": "PayoutMgr",
+                                  "email": "payout.mgr@kygon.com",
+                                  "joiningDate": "2026-12-22",
+                                  "createUserAccount": true,
+                                  "role": "MANAGER",
+                                  "initialPassword": "Kygon@2026"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paidAmount").value(0.0))
+                .andExpect(jsonPath("$.data.pendingPayoutAmount").value(0.0))
+                .andReturn();
+        String empId = objectMapper.readTree(createdEmp.getResponse().getContentAsString()).path("data").path("id").asText();
+        Tokens payoutMgr = login("payout.mgr@kygon.com", "Kygon@2026");
+
+        // Non-admin cannot add or view another employee's payouts
+        mockMvc.perform(post("/api/v1/employees/" + empId + "/payouts")
+                        .header("Authorization", "Bearer " + payoutMgr.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Self Bonus\",\"amount\":1000}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/employees/" + empId + "/payouts")
+                        .header("Authorization", "Bearer " + employeeA.accessToken()))
+                .andExpect(status().isForbidden());
+
+        // Admin adds 1 Pending Payout (2,500) + 1 already-Paid payout (1,000)
+        MvcResult p1Res = mockMvc.perform(post("/api/v1/employees/" + empId + "/payouts")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Caller Monthly Payout",
+                                  "amount": 2500,
+                                  "status": "PAYMENT_PENDING",
+                                  "notes": "Pending transfer"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PAYMENT_PENDING"))
+                .andReturn();
+        String p1Id = objectMapper.readTree(p1Res.getResponse().getContentAsString()).path("data").path("id").asText();
+
+        MvcResult p2Res = mockMvc.perform(post("/api/v1/employees/" + empId + "/payouts")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Joining Incentive",
+                                  "amount": 1000,
+                                  "status": "PAID",
+                                  "paymentMethod": "UPI",
+                                  "paymentReference": "UPI-001"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PAID"))
+                .andReturn();
+        String p2Id = objectMapper.readTree(p2Res.getResponse().getContentAsString()).path("data").path("id").asText();
+
+        // Admin edits pending payout amount 2500 -> 3000
+        mockMvc.perform(put("/api/v1/employees/" + empId + "/payouts/" + p1Id)
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Caller Monthly Payout Updated",
+                                  "amount": 3000,
+                                  "status": "PAYMENT_PENDING"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.amount").value(3000.0));
+
+        // Directory & Manager dashboard immediately reflect Paid=1000, PendingPayout=3000, TotalEarned=4000
+        mockMvc.perform(get("/api/v1/employees/" + empId + "/payouts")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paidAmount").value(1000.0))
+                .andExpect(jsonPath("$.data.pendingPayoutAmount").value(3000.0))
+                .andExpect(jsonPath("$.data.totalEarned").value(4000.0));
+
+        mockMvc.perform(get("/api/v1/analytics/dashboard")
+                        .header("Authorization", "Bearer " + payoutMgr.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.metrics.paidAmount").value(1000.0))
+                .andExpect(jsonPath("$.data.metrics.approvedPayableAmount").value(3000.0))
+                .andExpect(jsonPath("$.data.metrics.totalEarned").value(4000.0));
+
+        // Admin sends all pending payouts -> Pending becomes 0, Paid becomes 4000 on both Employee Directory & Manager Dashboard
+        mockMvc.perform(post("/api/v1/employees/" + empId + "/payouts/send-pending")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"paymentMethod\": \"BANK_TRANSFER\", \"paymentReference\": \"NEFT-888\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paidAmount").value(4000.0))
+                .andExpect(jsonPath("$.data.pendingPayoutAmount").value(0.0));
+
+        mockMvc.perform(get("/api/v1/analytics/dashboard")
+                        .header("Authorization", "Bearer " + payoutMgr.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.metrics.paidAmount").value(4000.0))
+                .andExpect(jsonPath("$.data.metrics.approvedPayableAmount").value(0.0))
+                .andExpect(jsonPath("$.data.metrics.totalEarned").value(4000.0));
+
+        // Delete 1 payout record and confirm clean recalculation
+        mockMvc.perform(delete("/api/v1/employees/" + empId + "/payouts/" + p2Id)
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/employees/" + empId)
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paidAmount").value(3000.0))
+                .andExpect(jsonPath("$.data.totalEarned").value(3000.0));
+    }
 }
 

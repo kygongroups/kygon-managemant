@@ -122,6 +122,10 @@ export interface Employee {
   employmentStatus: string;
   employmentType: string;
   salary?: number;
+  paidAmount?: number;
+  pendingPayoutAmount?: number;
+  totalEarned?: number;
+  payoutCount?: number;
   address?: string;
   emergencyContactName?: string;
   emergencyContactPhone?: string;
@@ -390,6 +394,31 @@ export interface EmployeeTaskSummary {
   paidAmount: number;
   tasks: Task[];
   payments: EmployeeTaskPayment[];
+}
+
+export interface EmployeePayoutItem {
+  id: string;
+  taskId?: string;
+  title: string;
+  amount: number;
+  status: string;
+  approvedAt: string;
+  paidAt?: string;
+  paymentMethod?: string;
+  paymentReference?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface EmployeePayoutOverview {
+  employeeId: string;
+  employeeCode: string;
+  fullName: string;
+  paidAmount: number;
+  pendingPayoutAmount: number;
+  totalEarned: number;
+  payoutCount: number;
+  payouts: EmployeePayoutItem[];
 }
 
 export interface OwnerTaskPaymentsOverview {

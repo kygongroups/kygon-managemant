@@ -9,6 +9,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -78,6 +79,53 @@ public class EmployeeController {
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ApiResponse<EmployeeService.EmployeeDto> updateStatus(@PathVariable UUID id, @RequestParam String status) {
         return ApiResponse.ok("Employee status updated", employeeService.updateStatus(id, status));
+    }
+
+    @GetMapping("/{id}/payouts")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','MANAGER','EMPLOYEE')")
+    public ApiResponse<EmployeeService.EmployeePayoutOverviewDto> listPayouts(@PathVariable UUID id) {
+        return ApiResponse.ok(employeeService.getEmployeePayouts(id));
+    }
+
+    @PostMapping("/{id}/payouts")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<EmployeeService.EmployeePayoutDto> addPayout(
+            @PathVariable UUID id,
+            @Valid @RequestBody EmployeeService.EmployeePayoutRequest request) {
+        return ApiResponse.ok("Employee payout added", employeeService.addEmployeePayout(id, request));
+    }
+
+    @PutMapping("/{id}/payouts/{payoutId}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<EmployeeService.EmployeePayoutDto> updatePayout(
+            @PathVariable UUID id,
+            @PathVariable UUID payoutId,
+            @Valid @RequestBody EmployeeService.EmployeePayoutRequest request) {
+        return ApiResponse.ok("Employee payout updated", employeeService.updateEmployeePayout(id, payoutId, request));
+    }
+
+    @PatchMapping("/{id}/payouts/{payoutId}/send")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<EmployeeService.EmployeePayoutDto> sendPayout(
+            @PathVariable UUID id,
+            @PathVariable UUID payoutId,
+            @RequestBody(required = false) EmployeeService.SendPayoutRequest request) {
+        return ApiResponse.ok("Payment marked as sent", employeeService.sendEmployeePayout(id, payoutId, request));
+    }
+
+    @PostMapping("/{id}/payouts/send-pending")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<EmployeeService.EmployeePayoutOverviewDto> sendAllPending(
+            @PathVariable UUID id,
+            @RequestBody(required = false) EmployeeService.SendPayoutRequest request) {
+        return ApiResponse.ok("Pending payouts marked as sent", employeeService.sendAllPendingPayouts(id, request));
+    }
+
+    @DeleteMapping("/{id}/payouts/{payoutId}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<Void> deletePayout(@PathVariable UUID id, @PathVariable UUID payoutId) {
+        employeeService.deleteEmployeePayout(id, payoutId);
+        return ApiResponse.ok("Payout removed", null);
     }
 
     @PostMapping("/{id}/photo")

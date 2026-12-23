@@ -13,6 +13,7 @@ import { ProtectedRoute } from '@/routes/ProtectedRoute';
 import { ClientDetailPage } from '@/modules/clients/ClientDetailPage';
 import { ClientsPage } from '@/modules/clients/ClientsPage';
 import { ProjectsPage } from '@/modules/projects/ProjectsPage';
+import { EmployeesPage } from '@/modules/employees/EmployeesPage';
 import { AppShell } from '@/components/layout/AppShell';
 import { AdminDashboardPage } from '@/pages/admin/AdminDashboardPage';
 import { ManagerDashboardPage } from '@/pages/manager/ManagerDashboardPage';
@@ -1333,6 +1334,136 @@ describe('Kygon Frontend Core UI & Security', () => {
     expect(screen.getByText('₹3,500.00')).toBeInTheDocument();
     expect(screen.getByText('Assigned Projects')).toBeInTheDocument();
     expect(screen.getByText('Team Members')).toBeInTheDocument();
+  });
+
+  it('allows Admin on EmployeesPage to view Paid & Pending Payout columns, Add, Edit, and Send payouts', async () => {
+    tokenStorage.setTokens('tok', 'ref');
+    tokenStorage.setStoredUser({
+      id: 'a1',
+      email: 'admin@kygon.com',
+      fullName: 'Kygon Admin',
+      roles: ['SUPER_ADMIN'],
+      permissions: ['USER_MANAGE'],
+    });
+    vi.spyOn(authService, 'me').mockResolvedValue({
+      id: 'a1',
+      email: 'admin@kygon.com',
+      fullName: 'Kygon Admin',
+      roles: ['SUPER_ADMIN'],
+      permissions: ['USER_MANAGE'],
+    });
+
+    vi.spyOn(departmentService, 'list').mockResolvedValue([]);
+    vi.spyOn(departmentService, 'listDesignations').mockResolvedValue([]);
+    vi.spyOn(employeeService, 'listCompact').mockResolvedValue([]);
+    vi.spyOn(employeeService, 'list').mockResolvedValue({
+      content: [
+        {
+          id: 'emp-2',
+          employeeCode: 'KYG-002',
+          firstName: 'sangeetha',
+          lastName: 'mba',
+          fullName: 'sangeetha mba',
+          email: 'mba.sangeetha@gmail.com',
+          departmentName: 'Caller',
+          joiningDate: '2026-12-22',
+          employmentStatus: 'ACTIVE',
+          employmentType: 'FULL_TIME',
+          leaveBalance: 20,
+          paidAmount: 1000,
+          pendingPayoutAmount: 2500,
+          totalEarned: 3500,
+          payoutCount: 2,
+          createdAt: '2026-12-22T00:00:00Z',
+        },
+      ],
+      page: 0,
+      size: 12,
+      totalElements: 1,
+      totalPages: 1,
+      last: true,
+    });
+
+    const addSpy = vi.spyOn(employeeService, 'addPayout').mockResolvedValue({
+      id: 'p-new',
+      title: 'Monthly Bonus',
+      amount: 500,
+      status: 'PAYMENT_PENDING',
+      approvedAt: '2026-12-23T00:00:00Z',
+      createdAt: '2026-12-23T00:00:00Z',
+    });
+    const sendAllSpy = vi.spyOn(employeeService, 'sendAllPendingPayouts').mockResolvedValue({
+      employeeId: 'emp-2',
+      employeeCode: 'KYG-002',
+      fullName: 'sangeetha mba',
+      paidAmount: 3500,
+      pendingPayoutAmount: 0,
+      totalEarned: 3500,
+      payoutCount: 2,
+      payouts: [],
+    });
+    vi.spyOn(employeeService, 'getPayouts').mockResolvedValue({
+      employeeId: 'emp-2',
+      employeeCode: 'KYG-002',
+      fullName: 'sangeetha mba',
+      paidAmount: 1000,
+      pendingPayoutAmount: 2500,
+      totalEarned: 3500,
+      payoutCount: 1,
+      payouts: [
+        {
+          id: 'p-1',
+          title: 'Caller Monthly Work',
+          amount: 2500,
+          status: 'PAYMENT_PENDING',
+          approvedAt: '2026-12-22T00:00:00Z',
+          createdAt: '2026-12-22T00:00:00Z',
+        },
+      ],
+    });
+
+    renderWithProviders(<EmployeesPage />, ['/employees']);
+
+    await waitFor(() => {
+      expect(screen.getByText('sangeetha mba')).toBeInTheDocument();
+      expect(screen.getByText('₹1,000.00')).toBeInTheDocument();
+      expect(screen.getByText('Earned: ₹3,500.00')).toBeInTheDocument();
+      expect(screen.getByText('₹2,500.00')).toBeInTheDocument();
+    });
+
+    // Send pending payout directly from employee directory row
+    fireEvent.click(screen.getByRole('button', { name: /^send$/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Send Pending Payout — sangeetha mba/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /confirm send payment/i }));
+    await waitFor(() => {
+      expect(sendAllSpy).toHaveBeenCalledWith('emp-2', expect.objectContaining({ paymentMethod: 'BANK_TRANSFER' }));
+    });
+
+    // Add a new payout from employee directory row
+    fireEvent.click(screen.getByRole('button', { name: /\+ pay/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Add Payout — sangeetha mba/i)).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByPlaceholderText('e.g. Monthly Work Payout, Bonus, Project Commission'), {
+      target: { value: 'Monthly Bonus' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('2500'), { target: { value: '500' } });
+    fireEvent.click(screen.getByRole('button', { name: /save payout/i }));
+    await waitFor(() => {
+      expect(addSpy).toHaveBeenCalledWith(
+        'emp-2',
+        expect.objectContaining({ title: 'Monthly Bonus', amount: 500, status: 'PAYMENT_PENDING' })
+      );
+    });
+
+    // Open Edit Pay ledger modal
+    fireEvent.click(screen.getByRole('button', { name: /edit pay/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Manage Payouts — sangeetha mba/i)).toBeInTheDocument();
+      expect(screen.getByText('Caller Monthly Work')).toBeInTheDocument();
+    });
   });
 });
 

@@ -928,12 +928,13 @@ public class TaskService {
     }
 
     private EmployeeTaskPaymentDto toPaymentDto(EmployeeTaskPayment p, Map<UUID, Task> taskMap, Map<UUID, Employee> empMap) {
-        Task task = taskMap.get(p.getTaskId());
+        Task task = p.getTaskId() != null ? taskMap.get(p.getTaskId()) : null;
+        String payoutTitle = task != null ? task.getTitle() : (p.getTitle() != null && !p.getTitle().isBlank() ? p.getTitle() : "Direct Payout");
         Employee emp = empMap.get(p.getEmployeeId());
         return EmployeeTaskPaymentDto.builder()
                 .id(p.getId())
                 .taskId(p.getTaskId())
-                .taskTitle(task != null ? task.getTitle() : "Task")
+                .taskTitle(payoutTitle)
                 .taskDueDate(task != null ? task.getDueDate() : null)
                 .employeeId(p.getEmployeeId())
                 .employeeCode(emp != null ? emp.getEmployeeCode() : null)

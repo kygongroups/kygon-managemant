@@ -1,5 +1,13 @@
 import { apiClient } from './apiClient';
-import type { ApiResponse, Employee, EmployeeDocument, EmployeeSummary, PageResponse } from '@/types';
+import type {
+  ApiResponse,
+  Employee,
+  EmployeeDocument,
+  EmployeePayoutItem,
+  EmployeePayoutOverview,
+  EmployeeSummary,
+  PageResponse,
+} from '@/types';
 
 export const employeeService = {
   async list(params?: {
@@ -76,6 +84,72 @@ export const employeeService = {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
     return res.data.data;
+  },
+
+  async getPayouts(employeeId: string): Promise<EmployeePayoutOverview> {
+    const res = await apiClient.get<ApiResponse<EmployeePayoutOverview>>(`/employees/${employeeId}/payouts`);
+    return res.data.data;
+  },
+
+  async addPayout(
+    employeeId: string,
+    payload: {
+      title: string;
+      amount: number;
+      status?: string;
+      paymentMethod?: string;
+      paymentReference?: string;
+      notes?: string;
+    }
+  ): Promise<EmployeePayoutItem> {
+    const res = await apiClient.post<ApiResponse<EmployeePayoutItem>>(`/employees/${employeeId}/payouts`, payload);
+    return res.data.data;
+  },
+
+  async updatePayout(
+    employeeId: string,
+    payoutId: string,
+    payload: {
+      title: string;
+      amount: number;
+      status?: string;
+      paymentMethod?: string;
+      paymentReference?: string;
+      notes?: string;
+    }
+  ): Promise<EmployeePayoutItem> {
+    const res = await apiClient.put<ApiResponse<EmployeePayoutItem>>(
+      `/employees/${employeeId}/payouts/${payoutId}`,
+      payload
+    );
+    return res.data.data;
+  },
+
+  async sendPayout(
+    employeeId: string,
+    payoutId: string,
+    payload?: { paymentMethod?: string; paymentReference?: string; notes?: string }
+  ): Promise<EmployeePayoutItem> {
+    const res = await apiClient.patch<ApiResponse<EmployeePayoutItem>>(
+      `/employees/${employeeId}/payouts/${payoutId}/send`,
+      payload || {}
+    );
+    return res.data.data;
+  },
+
+  async sendAllPendingPayouts(
+    employeeId: string,
+    payload?: { paymentMethod?: string; paymentReference?: string; notes?: string }
+  ): Promise<EmployeePayoutOverview> {
+    const res = await apiClient.post<ApiResponse<EmployeePayoutOverview>>(
+      `/employees/${employeeId}/payouts/send-pending`,
+      payload || {}
+    );
+    return res.data.data;
+  },
+
+  async deletePayout(employeeId: string, payoutId: string): Promise<void> {
+    await apiClient.delete(`/employees/${employeeId}/payouts/${payoutId}`);
   },
 };
 

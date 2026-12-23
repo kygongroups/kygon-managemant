@@ -11,12 +11,17 @@ import com.kygon.exception.BusinessException;
 import com.kygon.exception.ResourceNotFoundException;
 import com.kygon.notification.NotificationService;
 import com.kygon.security.SecurityUtils;
+import com.kygon.task.EmployeeTaskPayment;
+import com.kygon.task.EmployeeTaskPaymentRepository;
+import com.kygon.task.Task;
+import com.kygon.task.TaskRepository;
 import com.kygon.user.Role;
 import com.kygon.user.RoleRepository;
 import com.kygon.user.User;
 import com.kygon.user.UserRepository;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -35,9 +40,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,8 +56,12 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class EmployeeService {
 
+    private static final Set<String> PENDING_PAYOUT_STATUSES = Set.of("APPROVED", "PAYMENT_PENDING");
+
     private final EmployeeRepository employeeRepository;
     private final EmployeeDocumentRepository employeeDocumentRepository;
+    private final EmployeeTaskPaymentRepository employeeTaskPaymentRepository;
+    private final TaskRepository taskRepository;
     private final DepartmentRepository departmentRepository;
     private final DesignationRepository designationRepository;
     private final UserRepository userRepository;
@@ -100,9 +112,11 @@ public class EmployeeService {
 
         boolean includeSalary = SecurityUtils.isSuperAdmin();
         UUID currentUserId = SecurityUtils.currentUserId();
+        Map<UUID, PayoutTotals> payoutTotalsMap = computePayoutTotalsMap();
 
         Page<EmployeeDto> mapped = result.map(e -> toDto(e, deptMap, desigMap, empNames,
-                includeSalary || currentUserId.equals(e.getUserId())));
+                includeSalary || currentUserId.equals(e.getUserId()),
+                payoutTotalsMap.getOrDefault(e.getId(), PayoutTotals.ZERO)));
         return PageResponse.from(mapped);
     }
 
@@ -360,6 +374,351 @@ public class EmployeeService {
         return new EmployeeDocumentDownload(doc, fileStorageService.loadAsResource(doc.getStoragePath()));
     }
 
+    @Transactional(readOnly = true)
+    public EmployeePayoutOverviewDto getEmployeePayouts(UUID employeeId) {
+        Employee emp = employeeRepository.findById(employeeId)
+                .filter(e -> e.getDeletedAt() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+        if (!SecurityUtils.isSuperAdmin() && !SecurityUtils.currentUserId().equals(emp.getUserId())) {
+            throw new AccessDeniedException("Only Super Admin or the employee themselves can view payout details");
+        }
+        return buildPayoutOverview(emp);
+    }
+
+    @Transactional
+    public EmployeePayoutDto addEmployeePayout(UUID employeeId, @Valid EmployeePayoutRequest request) {
+        if (!SecurityUtils.isSuperAdmin()) {
+            throw new AccessDeniedException("Only Super Admin can add employee payouts");
+        }
+        Employee emp = employeeRepository.findById(employeeId)
+                .filter(e -> e.getDeletedAt() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+
+        String status = normalizePayoutStatus(request.getStatus());
+        Instant now = Instant.now();
+        UUID adminId = SecurityUtils.currentUserId();
+
+        EmployeeTaskPayment payment = new EmployeeTaskPayment();
+        payment.setTaskId(null);
+        payment.setEmployeeId(employeeId);
+        payment.setTitle(request.getTitle().trim());
+        payment.setAmount(request.getAmount().setScale(4, RoundingMode.HALF_UP));
+        payment.setStatus(status);
+        payment.setApprovedById(adminId);
+        payment.setApprovedAt(now);
+        payment.setNotes(request.getNotes() != null && !request.getNotes().isBlank() ? request.getNotes().trim() : null);
+
+        if ("PAID".equals(status)) {
+            payment.setPaidById(adminId);
+            payment.setPaidAt(now);
+            payment.setPaymentMethod(normalizePaymentMethod(request.getPaymentMethod()));
+            payment.setPaymentReference(trimToNull(request.getPaymentReference()));
+        }
+
+        EmployeeTaskPayment saved = employeeTaskPaymentRepository.save(payment);
+        notifyPayoutChange(emp, saved, true);
+        auditService.log("ADD_EMPLOYEE_PAYOUT", "EMPLOYEE_PAYOUT", saved.getId().toString(),
+                "Added " + status + " payout (" + saved.getAmount().setScale(2, RoundingMode.HALF_UP) + ") for " + emp.getFullName());
+        return toPayoutDto(saved, Map.of());
+    }
+
+    @Transactional
+    public EmployeePayoutDto updateEmployeePayout(UUID employeeId, UUID payoutId, @Valid EmployeePayoutRequest request) {
+        if (!SecurityUtils.isSuperAdmin()) {
+            throw new AccessDeniedException("Only Super Admin can edit employee payouts");
+        }
+        Employee emp = employeeRepository.findById(employeeId)
+                .filter(e -> e.getDeletedAt() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+
+        EmployeeTaskPayment payment = employeeTaskPaymentRepository.findById(payoutId)
+                .filter(p -> p.getEmployeeId().equals(employeeId))
+                .orElseThrow(() -> new ResourceNotFoundException("Payout record not found for employee"));
+
+        String nextStatus = normalizePayoutStatus(request.getStatus());
+        BigDecimal nextAmount = request.getAmount().setScale(4, RoundingMode.HALF_UP);
+        Instant now = Instant.now();
+        UUID adminId = SecurityUtils.currentUserId();
+
+        payment.setTitle(request.getTitle().trim());
+        payment.setAmount(nextAmount);
+        payment.setStatus(nextStatus);
+        payment.setNotes(trimToNull(request.getNotes()));
+
+        if ("PAID".equals(nextStatus)) {
+            if (payment.getPaidAt() == null) {
+                payment.setPaidAt(now);
+            }
+            payment.setPaidById(adminId);
+            payment.setPaymentMethod(normalizePaymentMethod(request.getPaymentMethod()));
+            payment.setPaymentReference(trimToNull(request.getPaymentReference()));
+        } else {
+            payment.setPaidAt(null);
+            payment.setPaidById(null);
+            payment.setPaymentMethod(trimToNull(request.getPaymentMethod()));
+            payment.setPaymentReference(trimToNull(request.getPaymentReference()));
+        }
+
+        EmployeeTaskPayment saved = employeeTaskPaymentRepository.save(payment);
+        syncLinkedTaskFromPayout(saved);
+        auditService.log("UPDATE_EMPLOYEE_PAYOUT", "EMPLOYEE_PAYOUT", saved.getId().toString(),
+                "Updated payout (" + saved.getStatus() + ", " + saved.getAmount().setScale(2, RoundingMode.HALF_UP) + ") for " + emp.getFullName());
+        return toPayoutDto(saved, loadTaskMapForPayouts(List.of(saved)));
+    }
+
+    @Transactional
+    public EmployeePayoutDto sendEmployeePayout(UUID employeeId, UUID payoutId, SendPayoutRequest request) {
+        if (!SecurityUtils.isSuperAdmin()) {
+            throw new AccessDeniedException("Only Super Admin can send employee payouts");
+        }
+        Employee emp = employeeRepository.findById(employeeId)
+                .filter(e -> e.getDeletedAt() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+
+        EmployeeTaskPayment payment = employeeTaskPaymentRepository.findById(payoutId)
+                .filter(p -> p.getEmployeeId().equals(employeeId))
+                .orElseThrow(() -> new ResourceNotFoundException("Payout record not found for employee"));
+
+        if ("PAID".equals(payment.getStatus())) {
+            throw new BusinessException("This payout has already been marked as Paid / Sent");
+        }
+
+        Instant now = Instant.now();
+        payment.setStatus("PAID");
+        payment.setPaidById(SecurityUtils.currentUserId());
+        payment.setPaidAt(now);
+        payment.setPaymentMethod(normalizePaymentMethod(request != null ? request.getPaymentMethod() : null));
+        if (request != null && trimToNull(request.getPaymentReference()) != null) {
+            payment.setPaymentReference(trimToNull(request.getPaymentReference()));
+        }
+        if (request != null && trimToNull(request.getNotes()) != null) {
+            payment.setNotes(trimToNull(request.getNotes()));
+        }
+
+        EmployeeTaskPayment saved = employeeTaskPaymentRepository.save(payment);
+        syncLinkedTaskFromPayout(saved);
+        notifyPayoutChange(emp, saved, false);
+        auditService.log("SEND_EMPLOYEE_PAYOUT", "EMPLOYEE_PAYOUT", saved.getId().toString(),
+                "Sent payout " + saved.getAmount().setScale(2, RoundingMode.HALF_UP) + " to " + emp.getFullName());
+        return toPayoutDto(saved, loadTaskMapForPayouts(List.of(saved)));
+    }
+
+    @Transactional
+    public EmployeePayoutOverviewDto sendAllPendingPayouts(UUID employeeId, SendPayoutRequest request) {
+        if (!SecurityUtils.isSuperAdmin()) {
+            throw new AccessDeniedException("Only Super Admin can send pending payouts");
+        }
+        Employee emp = employeeRepository.findById(employeeId)
+                .filter(e -> e.getDeletedAt() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+
+        List<EmployeeTaskPayment> pendingRows = employeeTaskPaymentRepository
+                .findAllByEmployeeIdOrderByApprovedAtDescCreatedAtDesc(employeeId).stream()
+                .filter(p -> PENDING_PAYOUT_STATUSES.contains(p.getStatus()))
+                .toList();
+
+        if (pendingRows.isEmpty()) {
+            throw new BusinessException("No pending payout balance to send for " + emp.getFullName());
+        }
+
+        Instant now = Instant.now();
+        UUID adminId = SecurityUtils.currentUserId();
+        String method = normalizePaymentMethod(request != null ? request.getPaymentMethod() : null);
+        String ref = request != null ? trimToNull(request.getPaymentReference()) : null;
+        String notes = request != null ? trimToNull(request.getNotes()) : null;
+
+        BigDecimal sentTotal = BigDecimal.ZERO;
+        for (EmployeeTaskPayment row : pendingRows) {
+            row.setStatus("PAID");
+            row.setPaidById(adminId);
+            row.setPaidAt(now);
+            row.setPaymentMethod(method);
+            if (ref != null) {
+                row.setPaymentReference(ref);
+            }
+            if (notes != null) {
+                row.setNotes(notes);
+            }
+            EmployeeTaskPayment saved = employeeTaskPaymentRepository.save(row);
+            syncLinkedTaskFromPayout(saved);
+            sentTotal = sentTotal.add(saved.getAmount());
+        }
+
+        BigDecimal formattedTotal = sentTotal.setScale(2, RoundingMode.HALF_UP);
+        if (emp.getUserId() != null) {
+            notificationService.send(emp.getUserId(), "TASK_PAYMENT_PAID",
+                    "Pending Payout Sent",
+                    "Your pending payout of Rs " + formattedTotal + " has been sent.",
+                    "/dashboard");
+        }
+        auditService.log("SEND_ALL_PENDING_PAYOUTS", "EMPLOYEE", employeeId.toString(),
+                "Sent " + pendingRows.size() + " pending payouts totaling " + formattedTotal + " to " + emp.getFullName());
+        return buildPayoutOverview(emp);
+    }
+
+    @Transactional
+    public void deleteEmployeePayout(UUID employeeId, UUID payoutId) {
+        if (!SecurityUtils.isSuperAdmin()) {
+            throw new AccessDeniedException("Only Super Admin can delete employee payouts");
+        }
+        Employee emp = employeeRepository.findById(employeeId)
+                .filter(e -> e.getDeletedAt() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+
+        EmployeeTaskPayment payment = employeeTaskPaymentRepository.findById(payoutId)
+                .filter(p -> p.getEmployeeId().equals(employeeId))
+                .orElseThrow(() -> new ResourceNotFoundException("Payout record not found for employee"));
+
+        if (payment.getTaskId() != null) {
+            taskRepository.findById(payment.getTaskId()).ifPresent(task -> {
+                task.setPaymentStatus("NOT_SUBMITTED");
+                task.setPaidAt(null);
+                task.setApprovedPaymentAt(null);
+                task.setPaymentReference(null);
+                taskRepository.save(task);
+            });
+        }
+        employeeTaskPaymentRepository.delete(payment);
+        auditService.log("DELETE_EMPLOYEE_PAYOUT", "EMPLOYEE_PAYOUT", payoutId.toString(),
+                "Deleted payout record for " + emp.getFullName());
+    }
+
+    private EmployeePayoutOverviewDto buildPayoutOverview(Employee emp) {
+        List<EmployeeTaskPayment> rows = employeeTaskPaymentRepository
+                .findAllByEmployeeIdOrderByApprovedAtDescCreatedAtDesc(emp.getId());
+        Map<UUID, Task> taskMap = loadTaskMapForPayouts(rows);
+        List<EmployeePayoutDto> dtos = rows.stream()
+                .map(p -> toPayoutDto(p, taskMap))
+                .toList();
+        PayoutTotals totals = summarizePayouts(rows);
+
+        return EmployeePayoutOverviewDto.builder()
+                .employeeId(emp.getId())
+                .employeeCode(emp.getEmployeeCode())
+                .fullName(emp.getFullName())
+                .paidAmount(totals.paidAmount())
+                .pendingPayoutAmount(totals.pendingPayoutAmount())
+                .totalEarned(totals.totalEarned())
+                .payoutCount(totals.payoutCount())
+                .payouts(dtos)
+                .build();
+    }
+
+    private void syncLinkedTaskFromPayout(EmployeeTaskPayment payment) {
+        if (payment.getTaskId() == null) {
+            return;
+        }
+        taskRepository.findById(payment.getTaskId()).ifPresent(task -> {
+            task.setTaskAmount(payment.getAmount());
+            task.setPaymentStatus(payment.getStatus());
+            task.setPaidAt(payment.getPaidAt());
+            task.setPaymentReference(payment.getPaymentReference());
+            if ("PAID".equals(payment.getStatus()) && !"COMPLETED".equals(task.getStatus())) {
+                task.setStatus("COMPLETED");
+            }
+            taskRepository.save(task);
+        });
+    }
+
+    private void notifyPayoutChange(Employee emp, EmployeeTaskPayment saved, boolean isNew) {
+        if (emp.getUserId() == null) {
+            return;
+        }
+        BigDecimal amt = saved.getAmount().setScale(2, RoundingMode.HALF_UP);
+        String label = saved.getTitle() != null ? saved.getTitle() : "Payout";
+        if ("PAID".equals(saved.getStatus())) {
+            notificationService.send(emp.getUserId(), "TASK_PAYMENT_PAID",
+                    "Payment Sent",
+                    "Payment of Rs " + amt + " for '" + label + "' has been sent.",
+                    "/dashboard");
+        } else if (isNew) {
+            notificationService.send(emp.getUserId(), "TASK_APPROVED",
+                    "Pending Payout Added",
+                    "Pending payout of Rs " + amt + " for '" + label + "' was added to your account.",
+                    "/dashboard");
+        }
+    }
+
+    private String normalizePayoutStatus(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "PAYMENT_PENDING";
+        }
+        String up = raw.trim().toUpperCase();
+        return switch (up) {
+            case "PAID" -> "PAID";
+            case "APPROVED" -> "APPROVED";
+            case "PENDING", "PAYMENT_PENDING" -> "PAYMENT_PENDING";
+            default -> throw new BusinessException("Unsupported payout status: " + raw);
+        };
+    }
+
+    private String normalizePaymentMethod(String method) {
+        return method != null && !method.isBlank() ? method.trim().toUpperCase() : "BANK_TRANSFER";
+    }
+
+    private String trimToNull(String val) {
+        return val != null && !val.trim().isEmpty() ? val.trim() : null;
+    }
+
+    private Map<UUID, Task> loadTaskMapForPayouts(Collection<EmployeeTaskPayment> rows) {
+        List<UUID> taskIds = rows.stream()
+                .map(EmployeeTaskPayment::getTaskId)
+                .filter(id -> id != null)
+                .distinct()
+                .toList();
+        if (taskIds.isEmpty()) {
+            return Map.of();
+        }
+        return taskRepository.findAllById(taskIds).stream()
+                .collect(Collectors.toMap(Task::getId, t -> t));
+    }
+
+    private EmployeePayoutDto toPayoutDto(EmployeeTaskPayment p, Map<UUID, Task> taskMap) {
+        Task linked = p.getTaskId() != null ? taskMap.get(p.getTaskId()) : null;
+        String title = p.getTitle() != null && !p.getTitle().isBlank()
+                ? p.getTitle()
+                : (linked != null ? linked.getTitle() : "Task Payout");
+        return EmployeePayoutDto.builder()
+                .id(p.getId())
+                .taskId(p.getTaskId())
+                .title(title)
+                .amount(p.getAmount().setScale(2, RoundingMode.HALF_UP))
+                .status(p.getStatus())
+                .approvedAt(p.getApprovedAt())
+                .paidAt(p.getPaidAt())
+                .paymentMethod(p.getPaymentMethod())
+                .paymentReference(p.getPaymentReference())
+                .notes(p.getNotes())
+                .createdAt(p.getCreatedAt())
+                .build();
+    }
+
+    private Map<UUID, PayoutTotals> computePayoutTotalsMap() {
+        Map<UUID, List<EmployeeTaskPayment>> grouped = employeeTaskPaymentRepository.findAll().stream()
+                .collect(Collectors.groupingBy(EmployeeTaskPayment::getEmployeeId));
+        Map<UUID, PayoutTotals> result = new HashMap<>();
+        grouped.forEach((empId, rows) -> result.put(empId, summarizePayouts(rows)));
+        return result;
+    }
+
+    private PayoutTotals summarizePayouts(List<EmployeeTaskPayment> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return PayoutTotals.ZERO;
+        }
+        BigDecimal paid = rows.stream()
+                .filter(p -> "PAID".equals(p.getStatus()))
+                .map(EmployeeTaskPayment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal pending = rows.stream()
+                .filter(p -> PENDING_PAYOUT_STATUSES.contains(p.getStatus()))
+                .map(EmployeeTaskPayment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalEarned = paid.add(pending).setScale(2, RoundingMode.HALF_UP);
+        return new PayoutTotals(paid, pending, totalEarned, rows.size());
+    }
+
     private void authorizeDocAccess(Employee emp) {
         if (SecurityUtils.isSuperAdmin() || SecurityUtils.currentUserId().equals(emp.getUserId())) {
             return;
@@ -394,6 +753,9 @@ public class EmployeeService {
                 ? employeeRepository.findById(e.getReportingManagerId()).map(Employee::getFullName).orElse(null)
                 : null;
         boolean includeSalary = SecurityUtils.isSuperAdmin() || SecurityUtils.currentUserId().equals(e.getUserId());
+        PayoutTotals payoutTotals = includeSalary
+                ? summarizePayouts(employeeTaskPaymentRepository.findAllByEmployeeIdOrderByApprovedAtDescCreatedAtDesc(e.getId()))
+                : PayoutTotals.ZERO;
 
         return EmployeeDto.builder()
                 .id(e.getId())
@@ -415,6 +777,10 @@ public class EmployeeService {
                 .employmentStatus(e.getEmploymentStatus())
                 .employmentType(e.getEmploymentType())
                 .salary(includeSalary ? e.getSalary() : null)
+                .paidAmount(includeSalary ? payoutTotals.paidAmount() : null)
+                .pendingPayoutAmount(includeSalary ? payoutTotals.pendingPayoutAmount() : null)
+                .totalEarned(includeSalary ? payoutTotals.totalEarned() : null)
+                .payoutCount(includeSalary ? payoutTotals.payoutCount() : null)
                 .address(e.getAddress())
                 .emergencyContactName(e.getEmergencyContactName())
                 .emergencyContactPhone(e.getEmergencyContactPhone())
@@ -425,7 +791,7 @@ public class EmployeeService {
     }
 
     private EmployeeDto toDto(Employee e, Map<UUID, String> deptMap, Map<UUID, String> desigMap,
-                              Map<UUID, String> empNames, boolean includeSalary) {
+                              Map<UUID, String> empNames, boolean includeSalary, PayoutTotals payoutTotals) {
         return EmployeeDto.builder()
                 .id(e.getId())
                 .employeeCode(e.getEmployeeCode())
@@ -446,6 +812,10 @@ public class EmployeeService {
                 .employmentStatus(e.getEmploymentStatus())
                 .employmentType(e.getEmploymentType())
                 .salary(includeSalary ? e.getSalary() : null)
+                .paidAmount(includeSalary ? payoutTotals.paidAmount() : null)
+                .pendingPayoutAmount(includeSalary ? payoutTotals.pendingPayoutAmount() : null)
+                .totalEarned(includeSalary ? payoutTotals.totalEarned() : null)
+                .payoutCount(includeSalary ? payoutTotals.payoutCount() : null)
                 .address(e.getAddress())
                 .emergencyContactName(e.getEmergencyContactName())
                 .emergencyContactPhone(e.getEmergencyContactPhone())
@@ -455,7 +825,65 @@ public class EmployeeService {
                 .build();
     }
 
+    private record PayoutTotals(BigDecimal paidAmount, BigDecimal pendingPayoutAmount, BigDecimal totalEarned, int payoutCount) {
+        static final PayoutTotals ZERO = new PayoutTotals(
+                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                0
+        );
+    }
+
     public record EmployeeDocumentDownload(EmployeeDocument document, Resource resource) {
+    }
+
+    @Data
+    public static class EmployeePayoutRequest {
+        @NotBlank
+        private String title;
+        @NotNull
+        @DecimalMin(value = "0.01", message = "Payout amount must be greater than zero")
+        private BigDecimal amount;
+        private String status = "PAYMENT_PENDING";
+        private String paymentMethod;
+        private String paymentReference;
+        private String notes;
+    }
+
+    @Data
+    public static class SendPayoutRequest {
+        private String paymentMethod;
+        private String paymentReference;
+        private String notes;
+    }
+
+    @Data
+    @Builder
+    public static class EmployeePayoutDto {
+        private UUID id;
+        private UUID taskId;
+        private String title;
+        private BigDecimal amount;
+        private String status;
+        private Instant approvedAt;
+        private Instant paidAt;
+        private String paymentMethod;
+        private String paymentReference;
+        private String notes;
+        private Instant createdAt;
+    }
+
+    @Data
+    @Builder
+    public static class EmployeePayoutOverviewDto {
+        private UUID employeeId;
+        private String employeeCode;
+        private String fullName;
+        private BigDecimal paidAmount;
+        private BigDecimal pendingPayoutAmount;
+        private BigDecimal totalEarned;
+        private int payoutCount;
+        private List<EmployeePayoutDto> payouts;
     }
 
     @Data
@@ -477,6 +905,10 @@ public class EmployeeService {
         private String employmentStatus = "ACTIVE";
         private String employmentType = "FULL_TIME";
         private BigDecimal salary;
+        private BigDecimal paidAmount;
+        private BigDecimal pendingPayoutAmount;
+        private BigDecimal totalEarned;
+        private Integer payoutCount;
         private String address;
         private String emergencyContactName;
         private String emergencyContactPhone;
@@ -509,6 +941,10 @@ public class EmployeeService {
         private String employmentStatus;
         private String employmentType;
         private BigDecimal salary;
+        private BigDecimal paidAmount;
+        private BigDecimal pendingPayoutAmount;
+        private BigDecimal totalEarned;
+        private Integer payoutCount;
         private String address;
         private String emergencyContactName;
         private String emergencyContactPhone;

@@ -17,8 +17,11 @@ import java.util.UUID;
 @Table(name = "employee_task_payments")
 public class EmployeeTaskPayment extends BaseEntity {
 
-    @Column(name = "task_id", nullable = false)
+    @Column(name = "task_id")
     private UUID taskId;
+
+    @Column(length = 200)
+    private String title;
 
     @Column(name = "employee_id", nullable = false)
     private UUID employeeId;

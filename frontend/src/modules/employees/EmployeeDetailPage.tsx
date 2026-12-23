@@ -1,13 +1,18 @@
 import React, { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Download, Upload, FileText, Mail, Phone, MapPin, Shield } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Download, Edit2, Upload, FileText, Mail, Phone, MapPin, Shield, IndianRupee, Plus, Send, Trash2, Wallet } from 'lucide-react';
 import { employeeService } from '@/services/employeeService';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
-import { Button, Card, CardHeader, ErrorState, Input, Label, LoadingState, PageHeader } from '@/components/ui';
+import { Button, Card, CardHeader, ErrorState, Input, Label, LoadingState, PageHeader, StatCard } from '@/components/ui';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { formatCurrency, formatDate, formatFileSize, getErrorMessage, triggerBlobDownload } from '@/utils/format';
+import {
+  AddEditEmployeePayoutModal,
+  SendEmployeePayoutModal,
+} from '@/modules/employees/EmployeePayoutModals';
+import { formatCurrency, formatDate, formatDateTime, formatFileSize, formatLabel, getErrorMessage, triggerBlobDownload } from '@/utils/format';
+import type { EmployeePayoutItem } from '@/types';
 
 export const EmployeeDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -17,11 +22,25 @@ export const EmployeeDetailPage: React.FC = () => {
 
   const [docTitle, setDocTitle] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [payoutModalOpen, setPayoutModalOpen] = useState(false);
+  const [editingPayout, setEditingPayout] = useState<EmployeePayoutItem | null>(null);
+  const [sendingPayout, setSendingPayout] = useState<EmployeePayoutItem | null>(null);
+  const [sendAllOpen, setSendAllOpen] = useState(false);
+
+  const isAdmin = hasRole('SUPER_ADMIN');
 
   const { data: emp, isLoading, error, refetch } = useQuery({
     queryKey: ['employee', id],
     queryFn: () => employeeService.getById(id!),
     enabled: Boolean(id),
+  });
+
+  const canViewPayouts = Boolean(emp && (isAdmin || user?.id === emp.userId));
+
+  const { data: payoutOverview } = useQuery({
+    queryKey: ['employee-payouts', id],
+    queryFn: () => employeeService.getPayouts(id!),
+    enabled: Boolean(id && canViewPayouts),
   });
 
   const canViewDocs = Boolean(
@@ -41,6 +60,18 @@ export const EmployeeDetailPage: React.FC = () => {
       setDocTitle('');
       setSelectedFile(null);
       queryClient.invalidateQueries({ queryKey: ['employee-docs', id] });
+    },
+    onError: (err) => showToast(getErrorMessage(err), 'error'),
+  });
+
+  const deletePayoutMutation = useMutation({
+    mutationFn: (payoutId: string) => employeeService.deletePayout(id!, payoutId),
+    onSuccess: () => {
+      showToast('Payout deleted', 'success');
+      queryClient.invalidateQueries({ queryKey: ['employee', id] });
+      queryClient.invalidateQueries({ queryKey: ['employee-payouts', id] });
+      queryClient.invalidateQueries({ queryKey: ['employees'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
     onError: (err) => showToast(getErrorMessage(err), 'error'),
   });
@@ -134,6 +165,128 @@ export const EmployeeDetailPage: React.FC = () => {
         </Card>
       </div>
 
+      {canViewPayouts && payoutOverview && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <StatCard
+              label="Total Earned"
+              value={formatCurrency(payoutOverview.totalEarned)}
+              subtext={`${payoutOverview.payoutCount} payout record${payoutOverview.payoutCount === 1 ? '' : 's'}`}
+              icon={<Wallet className="h-5 w-5" />}
+              accent="green"
+            />
+            <StatCard
+              label="Paid"
+              value={formatCurrency(payoutOverview.paidAmount)}
+              subtext="Completed payouts sent"
+              icon={<CheckCircle2 className="h-5 w-5" />}
+              accent="green"
+            />
+            <StatCard
+              label="Pending Payout"
+              value={formatCurrency(payoutOverview.pendingPayoutAmount)}
+              subtext="Awaiting payout transfer"
+              icon={<IndianRupee className="h-5 w-5" />}
+              accent={payoutOverview.pendingPayoutAmount > 0 ? 'orange' : 'neutral'}
+            />
+          </div>
+
+          <Card>
+            <CardHeader
+              title="Payout & Earnings Ledger"
+              subtitle={`Manage pending payouts, edit amounts, and mark sent payments for ${emp.fullName}`}
+              action={
+                isAdmin && (
+                  <div className="flex flex-wrap gap-2">
+                    {payoutOverview.pendingPayoutAmount > 0 && (
+                      <Button variant="secondary" size="sm" onClick={() => setSendAllOpen(true)}>
+                        <Send className="h-3.5 w-3.5 text-[#DC2626]" /> Send Pending ({formatCurrency(payoutOverview.pendingPayoutAmount)})
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setEditingPayout(null);
+                        setPayoutModalOpen(true);
+                      }}
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Payout
+                    </Button>
+                  </div>
+                )
+              }
+            />
+            {payoutOverview.payouts.length === 0 ? (
+              <p className="px-5 py-8 text-center text-xs text-[#6B7280]">
+                No payouts recorded yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[#E5E7EB] bg-[#F9FAFB] font-semibold uppercase text-[#6B7280] dark:border-[#2E3038] dark:bg-[#16171B]">
+                    <tr>
+                      <th className="px-4 py-2.5">Title & Details</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-4 py-2.5 text-right">Amount</th>
+                      {isAdmin && <th className="px-4 py-2.5 text-right">Actions</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB] dark:divide-[#2E3038]">
+                    {payoutOverview.payouts.map((p) => (
+                      <tr key={p.id}>
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-[#252525] dark:text-white">{p.title}</p>
+                          <p className="text-[11px] text-[#6B7280]">
+                            {p.paidAt
+                              ? `Sent ${formatDateTime(p.paidAt)}${p.paymentMethod ? ` · ${formatLabel(p.paymentMethod)}` : ''}${p.paymentReference ? ` · Ref: ${p.paymentReference}` : ''}`
+                              : `Added ${formatDateTime(p.approvedAt)}${p.notes ? ` · ${p.notes}` : ''}`}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <StatusBadge value={p.status === 'PAYMENT_PENDING' ? 'PENDING' : p.status} />
+                        </td>
+                        <td className="px-4 py-3 text-right font-bold text-[#252525] dark:text-white whitespace-nowrap">
+                          {formatCurrency(p.amount)}
+                        </td>
+                        {isAdmin && (
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              {p.status !== 'PAID' && (
+                                <Button size="sm" onClick={() => setSendingPayout(p)}>
+                                  <Send className="h-3.5 w-3.5" /> Send
+                                </Button>
+                              )}
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingPayout(p);
+                                  setPayoutModalOpen(true);
+                                }}
+                              >
+                                <Edit2 className="h-3.5 w-3.5" /> Edit
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                title="Delete payout"
+                                onClick={() => deletePayoutMutation.mutate(p.id)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5 text-[#991B1B]" />
+                              </Button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
       {canViewDocs && (
         <Card>
           <CardHeader title="Employee Documents" subtitle="Confidential HR records stored in private object storage" />
@@ -202,6 +355,46 @@ export const EmployeeDetailPage: React.FC = () => {
             )}
           </div>
         </Card>
+      )}
+
+      {isAdmin && (
+        <>
+          <AddEditEmployeePayoutModal
+            employee={
+              payoutModalOpen
+                ? {
+                    id: emp.id,
+                    employeeCode: emp.employeeCode,
+                    fullName: emp.fullName,
+                    pendingPayoutAmount: payoutOverview?.pendingPayoutAmount,
+                  }
+                : null
+            }
+            editingPayout={editingPayout}
+            onClose={() => {
+              setPayoutModalOpen(false);
+              setEditingPayout(null);
+            }}
+          />
+
+          <SendEmployeePayoutModal
+            employee={
+              sendingPayout || sendAllOpen
+                ? {
+                    id: emp.id,
+                    employeeCode: emp.employeeCode,
+                    fullName: emp.fullName,
+                    pendingPayoutAmount: payoutOverview?.pendingPayoutAmount,
+                  }
+                : null
+            }
+            payout={sendingPayout}
+            onClose={() => {
+              setSendingPayout(null);
+              setSendAllOpen(false);
+            }}
+          />
+        </>
       )}
     </div>
   );

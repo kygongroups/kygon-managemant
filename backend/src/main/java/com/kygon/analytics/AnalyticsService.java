@@ -500,11 +500,12 @@ public class AnalyticsService {
         }).toList();
 
         List<Map<String, Object>> paymentItems = myPayments.stream().map(p -> {
-            Task t = taskMap.get(p.getTaskId());
+            Task t = p.getTaskId() != null ? taskMap.get(p.getTaskId()) : null;
+            String payoutTitle = t != null ? t.getTitle() : (p.getTitle() != null && !p.getTitle().isBlank() ? p.getTitle() : "Direct Payout");
             Map<String, Object> item = new HashMap<>();
             item.put("id", p.getId());
             item.put("taskId", p.getTaskId());
-            item.put("taskTitle", t != null ? t.getTitle() : "Task");
+            item.put("taskTitle", payoutTitle);
             item.put("amount", p.getAmount().setScale(2, RoundingMode.HALF_UP));
             item.put("status", p.getStatus());
             item.put("approvedAt", p.getApprovedAt());
