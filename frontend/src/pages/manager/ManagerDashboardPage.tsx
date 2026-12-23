@@ -8,6 +8,7 @@ import {
   CalendarCheck,
   ClipboardCheck,
   Clock,
+  IndianRupee,
   Wallet,
 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, PieChart, Pie, Cell, Legend } from 'recharts';
@@ -69,7 +70,7 @@ export const ManagerDashboardPage: React.FC<{ data: Record<string, any> }> = ({ 
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
           label="Team Members"
           value={m.teamMembers ?? 0}
@@ -91,12 +92,29 @@ export const ManagerDashboardPage: React.FC<{ data: Record<string, any> }> = ({ 
           icon={<ClipboardCheck className="h-5 w-5" />}
           accent="red"
         />
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
           label="Total Earned"
           value={formatCurrency(m.totalEarned ?? 0)}
-          subtext={`Paid: ${formatCurrency(m.paidAmount ?? 0)} · Pending Payout: ${formatCurrency(m.approvedPayableAmount ?? 0)}`}
+          subtext={`${m.myPaymentCount ?? 0} approved task payout${Number(m.myPaymentCount ?? 0) === 1 ? '' : 's'}`}
           icon={<Wallet className="h-5 w-5" />}
           accent="green"
+        />
+        <StatCard
+          label="Paid"
+          value={formatCurrency(m.paidAmount ?? 0)}
+          subtext="Completed task payouts received"
+          icon={<CheckCircle2 className="h-5 w-5" />}
+          accent="green"
+        />
+        <StatCard
+          label="Pending Payout"
+          value={formatCurrency(m.approvedPayableAmount ?? 0)}
+          subtext="Approved work awaiting payout"
+          icon={<IndianRupee className="h-5 w-5" />}
+          accent={Number(m.approvedPayableAmount ?? 0) > 0 ? 'orange' : 'neutral'}
         />
       </div>
 

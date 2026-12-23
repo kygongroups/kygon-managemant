@@ -1281,7 +1281,7 @@ describe('Kygon Frontend Core UI & Security', () => {
     }
   });
 
-  it('renders ManagerDashboardPage with Total Tasks Completed and Total Earned breakdown cards', () => {
+  it('renders ManagerDashboardPage with Total Tasks Completed, Total Earned, Paid, and Pending Payout cards', () => {
     if (typeof globalThis.ResizeObserver === 'undefined') {
       globalThis.ResizeObserver = class {
         observe() {}
@@ -1309,6 +1309,7 @@ describe('Kygon Frontend Core UI & Security', () => {
             totalEarned: 12500,
             paidAmount: 9000,
             approvedPayableAmount: 3500,
+            myPaymentCount: 3,
           },
           charts: {
             projectProgress: [],
@@ -1325,7 +1326,11 @@ describe('Kygon Frontend Core UI & Security', () => {
     expect(screen.getByText('3 personal · 5 team')).toBeInTheDocument();
     expect(screen.getByText('Total Earned')).toBeInTheDocument();
     expect(screen.getByText('₹12,500.00')).toBeInTheDocument();
-    expect(screen.getByText('Paid: ₹9,000.00 · Pending Payout: ₹3,500.00')).toBeInTheDocument();
+    expect(screen.getByText('3 approved task payouts')).toBeInTheDocument();
+    expect(screen.getByText('Paid')).toBeInTheDocument();
+    expect(screen.getByText('₹9,000.00')).toBeInTheDocument();
+    expect(screen.getByText('Pending Payout')).toBeInTheDocument();
+    expect(screen.getByText('₹3,500.00')).toBeInTheDocument();
     expect(screen.getByText('Assigned Projects')).toBeInTheDocument();
     expect(screen.getByText('Team Members')).toBeInTheDocument();
   });
