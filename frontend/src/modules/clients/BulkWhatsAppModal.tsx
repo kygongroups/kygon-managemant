@@ -9,7 +9,11 @@ import {
   Eye,
   History,
   Trash2,
+  ImagePlus,
+  Copy,
+  X,
 } from 'lucide-react';
+import { useToast } from '@/contexts/ToastContext';
 import { Button, Label, Modal, Textarea } from '@/components/ui';
 import { formatDateTime } from '@/utils/format';
 import {
@@ -52,17 +56,47 @@ interface BulkWhatsAppModalProps {
   onSentRecorded?: () => void;
 }
 
+async function copyImageFileToClipboard(file: File): Promise<boolean> {
+  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+    return false;
+  }
+  try {
+    let pngBlob: Blob;
+    if (file.type === 'image/png') {
+      pngBlob = file;
+    } else {
+      const bitmap = await createImageBitmap(file);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return false;
+      ctx.drawImage(bitmap, 0, 0);
+      pngBlob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png');
+      });
+    }
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const BulkWhatsAppModal: React.FC<BulkWhatsAppModalProps> = ({
   open,
   onClose,
   selectedClients,
   onSentRecorded,
 }) => {
+  const { showToast } = useToast();
   const [tab, setTab] = useState<'compose' | 'history'>('compose');
   const [message, setMessage] = useState(
     'Hello {name}, greetings from Kygon Groups! We noticed your business and would love to help you build a modern website/software solution. Can we schedule a quick call?'
   );
   const [showPreview, setShowPreview] = useState(false);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [invalidItems, setInvalidItems] = useState<InvalidItem[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -144,8 +178,35 @@ export const BulkWhatsAppModal: React.FC<BulkWhatsAppModalProps> = ({
     }
   };
 
-  const markActiveOpened = () => {
+  useEffect(() => {
+    return () => {
+      if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
+    };
+  }, [imagePreviewUrl]);
+
+  const handleImageSelect = async (file: File | null) => {
+    if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
+    if (!file) {
+      setImageFile(null);
+      setImagePreviewUrl(null);
+      return;
+    }
+    setImageFile(file);
+    setImagePreviewUrl(URL.createObjectURL(file));
+    const copied = await copyImageFileToClipboard(file);
+    if (copied) {
+      showToast('Image ready! Press Ctrl + V inside WhatsApp chat to paste & send.', 'success');
+    }
+  };
+
+  const markActiveOpened = async () => {
     if (!activeItem || !message.trim() || activeItem.status === 'SENT') return;
+    if (imageFile) {
+      const copied = await copyImageFileToClipboard(imageFile);
+      if (copied) {
+        showToast('Image copied — press Ctrl + V in WhatsApp chat to attach it.', 'success');
+      }
+    }
     setQueue((prev) =>
       prev.map((q, idx) =>
         idx === activeIndex && q.status === 'PENDING' ? { ...q, status: 'OPENED' } : q
@@ -287,6 +348,76 @@ export const BulkWhatsAppModal: React.FC<BulkWhatsAppModalProps> = ({
               <p className="text-[11px] text-[#6B7280]">
                 Tip: Use <code className="rounded bg-[#F3F4F6] px-1 dark:bg-gray-800">{'{name}'}</code> to automatically personalize with each client&apos;s name.
               </p>
+
+              {/* Optional Image Attachment (Clipboard Auto-Copy for WhatsApp Web/App) */}
+              <div className="rounded-lg border border-dashed border-[#E5E7EB] bg-[#F9FAFB] p-3 dark:border-[#2E3038] dark:bg-[#16171B]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs">
+                    <ImagePlus className="h-4 w-4 text-[#DC2626]" />
+                    <span className="font-semibold text-[#252525] dark:text-white">
+                      Attach Image (Optional)
+                    </span>
+                    <span className="text-[#6B7280]">
+                      — auto-copied when opening WhatsApp; press <kbd className="rounded border px-1 py-0.5 text-[10px]">Ctrl+V</kbd> in chat
+                    </span>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-semibold text-[#252525] hover:border-[#DC2626] dark:border-[#343742] dark:bg-[#1D1E22] dark:text-white">
+                    <ImagePlus className="h-3.5 w-3.5 text-[#DC2626]" />
+                    {imageFile ? 'Change Image' : 'Upload Image'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleImageSelect(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                </div>
+
+                {imageFile && imagePreviewUrl && (
+                  <div className="mt-2.5 flex items-center justify-between gap-3 rounded-lg border border-[#E5E7EB] bg-white p-2 dark:border-[#2E3038] dark:bg-[#1D1E22]">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={imagePreviewUrl}
+                        alt="WhatsApp attachment preview"
+                        className="h-12 w-12 rounded-md object-cover border border-[#E5E7EB]"
+                      />
+                      <div className="min-w-0 text-xs">
+                        <p className="truncate font-semibold text-[#252525] dark:text-white">
+                          {imageFile.name}
+                        </p>
+                        <p className="text-[11px] text-emerald-600">
+                          Ready — paste with Ctrl+V in WhatsApp
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={async () => {
+                          const ok = await copyImageFileToClipboard(imageFile);
+                          showToast(
+                            ok ? 'Image copied! Paste with Ctrl+V in WhatsApp.' : 'Unable to copy image on this browser.',
+                            ok ? 'success' : 'warning'
+                          );
+                        }}
+                      >
+                        <Copy className="h-3.5 w-3.5" /> Copy
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        title="Remove image"
+                        onClick={() => handleImageSelect(null)}
+                      >
+                        <X className="h-4 w-4 text-[#DC2626]" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {showPreview && activeItem && (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 text-xs dark:border-emerald-900 dark:bg-emerald-950/20">
