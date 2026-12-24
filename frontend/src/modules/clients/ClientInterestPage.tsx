@@ -12,7 +12,9 @@ import {
   CalendarClock,
   CheckCircle2,
   RotateCcw,
+  MessageCircle,
 } from 'lucide-react';
+import { BulkWhatsAppModal } from '@/modules/clients/BulkWhatsAppModal';
 import { useToast } from '@/contexts/ToastContext';
 import { clientInterestService } from '@/services/clientInterestService';
 import { employeeService } from '@/services/employeeService';
@@ -77,6 +79,8 @@ export const ClientInterestPage: React.FC = () => {
   const [notesTarget, setNotesTarget] = useState<ClientInterest | null>(null);
   const [noteText, setNoteText] = useState('');
   const [noteFollowUpDate, setNoteFollowUpDate] = useState('');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkWhatsAppOpen, setBulkWhatsAppOpen] = useState(false);
 
   const [form, setForm] = useState({
     clientName: '',
@@ -247,6 +251,26 @@ export const ClientInterestPage: React.FC = () => {
     convertedClients: 0,
   };
 
+  const allVisibleSelected = items.length > 0 && items.every((item) => selectedIds.has(item.id));
+  const selectedClients = items.filter((item) => selectedIds.has(item.id));
+
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(items.map((item) => item.id)));
+    }
+  };
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -386,10 +410,56 @@ export const ClientInterestPage: React.FC = () => {
         />
       ) : (
         <Card className="overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] bg-[#F9FAFB] px-4 py-2.5 dark:border-[#2E3038] dark:bg-[#16171B]">
+            <div className="flex items-center gap-3 text-xs">
+              <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-[#252525] dark:text-gray-200">
+                <input
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={toggleSelectAll}
+                  className="h-4 w-4 rounded border-[#D1D5DB] accent-[#DC2626]"
+                />
+                Select All ({items.length})
+              </label>
+              {selectedIds.size > 0 && (
+                <span className="rounded-full bg-[#FEE2E2] px-2.5 py-0.5 font-semibold text-[#DC2626]">
+                  {selectedIds.size} selected
+                </span>
+              )}
+              {selectedIds.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds(new Set())}
+                  className="text-xs font-medium text-[#6B7280] hover:text-[#DC2626] hover:underline"
+                >
+                  Clear selection
+                </button>
+              )}
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              disabled={selectedClients.length === 0}
+              onClick={() => setBulkWhatsAppOpen(true)}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Send Bulk WhatsApp{selectedClients.length > 0 ? ` (${selectedClients.length})` : ''}
+            </Button>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-[11px] font-semibold uppercase tracking-wide text-[#6B7280] dark:border-[#2E3038] dark:bg-[#16171B]">
                 <tr>
+                  <th className="w-10 px-4 py-3">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all clients"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAll}
+                      className="h-4 w-4 rounded border-[#D1D5DB] accent-[#DC2626]"
+                    />
+                  </th>
                   <th className="px-4 py-3 whitespace-nowrap">Client & Mobile</th>
                   <th className="px-3 py-3 whitespace-nowrap">Work & Service</th>
                   <th className="px-3 py-3 whitespace-nowrap">Address</th>
@@ -402,6 +472,15 @@ export const ClientInterestPage: React.FC = () => {
               <tbody className="divide-y divide-[#E5E7EB] dark:divide-[#2E3038]">
                 {items.map((item) => (
                   <tr key={item.id} className="align-middle hover:bg-[#F9FAFB] dark:hover:bg-[#23252C]">
+                    <td className="px-4 py-3">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${item.clientName}`}
+                        checked={selectedIds.has(item.id)}
+                        onChange={() => toggleSelectOne(item.id)}
+                        className="h-4 w-4 rounded border-[#D1D5DB] accent-[#DC2626]"
+                      />
+                    </td>
                     <td className="px-4 py-3 min-w-[165px]">
                       <p className="font-semibold text-[#252525] dark:text-white">{item.clientName}</p>
                       <p className="mt-0.5 text-xs text-[#6B7280] tabular-nums whitespace-nowrap">
@@ -701,6 +780,12 @@ export const ClientInterestPage: React.FC = () => {
           </div>
         )}
       </Modal>
+      {/* Bulk WhatsApp Composer Modal */}
+      <BulkWhatsAppModal
+        open={bulkWhatsAppOpen}
+        onClose={() => setBulkWhatsAppOpen(false)}
+        selectedClients={selectedClients}
+      />
     </div>
   );
 };
