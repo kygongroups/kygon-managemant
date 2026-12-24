@@ -15,6 +15,7 @@ import { formatDateTime } from '@/utils/format';
 import {
   appendWhatsAppHistory,
   buildWhatsAppUrl,
+  buildWhatsAppWebUrl,
   clearWhatsAppHistory,
   loadWhatsAppHistory,
   parseIndianWhatsAppPhone,
@@ -143,18 +144,17 @@ export const BulkWhatsAppModal: React.FC<BulkWhatsAppModalProps> = ({
     }
   };
 
-  const handleOpenWhatsApp = () => {
-    if (!activeItem || !message.trim()) return;
-    if (activeItem.status === 'SENT') return;
-    const url = buildWhatsAppUrl(activeItem.waDigits, renderedMessage);
-    window.open(url, '_blank', 'noopener,noreferrer');
-
+  const markActiveOpened = () => {
+    if (!activeItem || !message.trim() || activeItem.status === 'SENT') return;
     setQueue((prev) =>
       prev.map((q, idx) =>
         idx === activeIndex && q.status === 'PENDING' ? { ...q, status: 'OPENED' } : q
       )
     );
   };
+
+  const activeWaUrl = activeItem ? buildWhatsAppUrl(activeItem.waDigits, renderedMessage) : '#';
+  const activeWaWebUrl = activeItem ? buildWhatsAppWebUrl(activeItem.waDigits, renderedMessage) : '#';
 
   const handleMarkAsSent = () => {
     if (!activeItem || activeItem.status === 'SENT') return;
@@ -345,15 +345,35 @@ export const BulkWhatsAppModal: React.FC<BulkWhatsAppModalProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <Button
-                    type="button"
-                    onClick={handleOpenWhatsApp}
-                    disabled={!message.trim() || activeItem.status === 'SENT'}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                    {activeItem.status === 'OPENED' ? 'Re-open WhatsApp' : 'Open WhatsApp'}
-                  </Button>
+                  {activeItem.status === 'SENT' || !message.trim() ? (
+                    <Button type="button" disabled className="bg-emerald-600 text-white">
+                      <ExternalLink className="h-4 w-4" />
+                      Open WhatsApp
+                    </Button>
+                  ) : (
+                    <>
+                      <a
+                        href={activeWaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={markActiveOpened}
+                        className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white shadow-sm transition-colors hover:bg-emerald-700"
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                        {activeItem.status === 'OPENED' ? 'Re-open WhatsApp' : 'Open WhatsApp'}
+                      </a>
+                      <a
+                        href={activeWaWebUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={markActiveOpened}
+                        className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        WhatsApp Web
+                      </a>
+                    </>
+                  )}
 
                   <Button
                     type="button"

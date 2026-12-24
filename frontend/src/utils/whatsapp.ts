@@ -51,6 +51,10 @@ export function buildWhatsAppUrl(waDigits: string, message: string): string {
   return `https://wa.me/${waDigits}?text=${encodeURIComponent(message)}`;
 }
 
+export function buildWhatsAppWebUrl(waDigits: string, message: string): string {
+  return `https://web.whatsapp.com/send?phone=${waDigits}&text=${encodeURIComponent(message)}`;
+}
+
 export interface WhatsAppHistoryEntry {
   id: string;
   clientId: string;
